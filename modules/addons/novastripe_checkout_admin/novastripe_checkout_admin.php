@@ -32,8 +32,10 @@ if (!defined('WHMCS')) {
 function novastripe_checkout_admin_config()
 {
     return [
-        'name' => 'NovaStripe Checkout',
-        'description' => 'Health check, database setup and payment audit for the NovaStripe Checkout gateway.',
+        // Named distinctly from the gateway so the two are never confused in
+        // the admin module lists.
+        'name' => 'NovaStripe Checkout Admin',
+        'description' => 'Health check, database setup and payment audit for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
         'version' => '3.0.0',
         'author' => '<a href="https://mehedims.com" target="_blank" rel="noopener">mehedims.com</a>',
         'language' => 'english',

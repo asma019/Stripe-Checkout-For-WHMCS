@@ -1,0 +1,26 @@
+{
+    "schema": "1.0",
+    "type": "whmcs-addons",
+    "name": "novastripe_checkout_admin",
+    "license": "MIT",
+    "category": "utilities",
+    "version": "3.0.0",
+    "description": {
+        "name": "NovaStripe Checkout Admin",
+        "tagline": "Health check, database setup and payment audit for the NovaStripe Checkout gateway.",
+        "long": "Companion to the NovaStripe Checkout payment gateway. Provides the admin health check, creates and repairs the gateway's database tables, exposes the payment audit trail, and runs the cron job that reconciles payments a webhook missed. Keep this active while the gateway is in use."
+    },
+    "support": {
+        "homepage": "https://mehedims.com",
+        "email": "hello@mehedims.com",
+        "docs_url": "https://github.com/asma019/Stripe-Checkout-For-WHMCS#readme",
+        "bugs_url": "https://github.com/asma019/Stripe-Checkout-For-WHMCS/issues"
+    },
+    "authors": [
+        {
+            "name": "mehedims.com",
+            "email": "hello@mehedims.com",
+            "homepage": "https://mehedims.com"
+        }
+    ]
+}

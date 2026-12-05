@@ -79,6 +79,17 @@ Payment methods, Checkout language, Checkout expiry, billing address and phone c
 
 ---
 
+## What gets installed
+
+NovaStripe ships as **two WHMCS modules, and both must be active**:
+
+| Module | Where | What it does |
+| --- | --- | --- |
+| **NovaStripe Checkout** | System Settings, Payment Gateways | The payment gateway. Renders the Pay button, creates the Stripe Checkout Session, receives the webhook, and processes refunds. |
+| **NovaStripe Checkout Admin** | Setup, Addon Modules | The companion addon. Creates and repairs the database tables, provides the health check and the payment audit trail, and runs the cron job that reconciles payments a webhook missed. |
+
+Seeing two entries when you search the WHMCS module list is expected. Activate the addon first, because it creates the database tables the gateway needs.
+
 ## Requirements
 
 | Requirement | Notes |
@@ -113,7 +124,7 @@ Go to **Setup → Addon Modules**, find **NovaStripe Checkout**, and click **Act
 
 Then click **Configure** and tick only the administrator roles that should see payment data.
 
-> The addon is required, not optional. It carries the health check and the cron hook that reconciles missed payments.
+> The addon is required, not optional. It creates the database tables, carries the health check, and runs the cron hook that reconciles missed payments. The gateway refuses to take payments until its tables exist.
 
 **3. Activate the gateway**
 
