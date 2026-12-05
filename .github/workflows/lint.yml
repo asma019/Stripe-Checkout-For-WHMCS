@@ -1,0 +1,102 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: PHP ${{ matrix.php }} syntax
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 7.4 is the documented minimum; the rest are what WHMCS runs on.
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, json, zip
+          coverage: none
+
+      - name: Check syntax
+        run: |
+          failed=0
+          while IFS= read -r file; do
+            if ! php -l "$file" > /dev/null 2>&1; then
+              echo "::error file=$file::Syntax error"
+              php -l "$file" || true
+              failed=1
+            fi
+          done < <(find modules -type f -name '*.php')
+          [ "$failed" -eq 0 ] && echo "All PHP files parse on ${{ matrix.php }}."
+          exit $failed
+
+  metadata:
+    name: Metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON
+        run: |
+          for file in $(find . -name '*.json' -not -path './.git/*'); do
+            python3 -m json.tool "$file" > /dev/null && echo "ok   $file"
+          done
+
+      - name: Validate issue forms
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          try:
+              import yaml
+          except ImportError:
+              sys.exit(0)
+          for path in pathlib.Path('.github/ISSUE_TEMPLATE').glob('*.yml'):
+              yaml.safe_load(path.read_text())
+              print('ok  ', path)
+          PY
+
+      - name: Versions must agree
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+          config = pathlib.Path('modules/gateways/novastripe_checkout/lib/Config.php').read_text()
+          version = re.search(r"const VERSION = '([^']+)'", config).group(1)
+          problems = []
+          for meta in ['modules/gateways/novastripe_checkout/whmcs.json',
+                       'modules/addons/novastripe_checkout_admin/whmcs.json']:
+              found = json.loads(pathlib.Path(meta).read_text())['version']
+              if found != version:
+                  problems.append(f'{meta} says {found}, Config says {version}')
+          addon = pathlib.Path('modules/addons/novastripe_checkout_admin/novastripe_checkout_admin.php').read_text()
+          found = re.search(r"'version' => '([^']+)'", addon).group(1)
+          if found != version:
+              problems.append(f'addon _config() says {found}, Config says {version}')
+          if problems:
+              print('\n'.join(problems))
+              sys.exit(1)
+          print(f'All version strings agree on {version}.')
+          PY
+
+      - name: No archives or test files committed
+        run: |
+          found=$(find . -path ./.git -prune -o \( -iname '*.zip' -o -iname '*.tar.gz' -o -iname '.DS_Store' \) -print)
+          if [ -n "$found" ]; then echo "::error::Should not be committed:"; echo "$found"; exit 1; fi
+          echo "No archives or editor leftovers committed."
+
+      - name: No secrets committed
+        run: |
+          if grep -rniE '(sk|rk)_(live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}' \
+               --exclude-dir=.git --exclude-dir=.github . ; then
+            echo "::error::A Stripe key pattern appears in the tree"; exit 1
+          fi
+          echo "No Stripe key patterns found."

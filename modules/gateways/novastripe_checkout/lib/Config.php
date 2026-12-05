@@ -17,7 +17,7 @@ namespace NovaStripeCheckout;
 class Config
 {
     const MODULE_NAME = 'novastripe_checkout';
-    const VERSION = '3.0.2';
+    const VERSION = '3.0.3';
 
     /** Exchange-rate sources the module accepts (also the dropdown options). */
     const EXCHANGE_SOURCES = [

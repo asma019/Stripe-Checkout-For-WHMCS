@@ -1,0 +1,33 @@
+name: Question
+description: Ask how something is meant to work
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [README](https://github.com/asma019/Stripe-Checkout-For-WHMCS#readme)
+        covers installation, every setting, the webhook events, sandbox testing,
+        going live, refunds, and troubleshooting. Have a look there first.
+
+        **This issue is public.** Do not paste Stripe keys, webhook secrets,
+        customer details or your site URL.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: What you are trying to achieve
+      description: The goal behind the question, which often changes the answer
+
+  - type: input
+    id: module-version
+    attributes:
+      label: Module version
+      placeholder: "3.0.3"

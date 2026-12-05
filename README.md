@@ -19,6 +19,7 @@ Built and maintained by [mehedims.com](https://mehedims.com) &middot; [hello@meh
 - [Settings reference](#settings-reference)
 - [Admin area: health check, logs and database](#admin-area-health-check-logs-and-database)
 - [Activity log](#activity-log)
+- [Reporting a problem](#reporting-a-problem)
 - [Updates](#updates)
 - [Testing in sandbox mode](#testing-in-sandbox-mode)
 - [Going live](#going-live)
@@ -72,6 +73,11 @@ Built and maintained by [mehedims.com](https://mehedims.com) &middot; [hello@meh
 - You choose how many entries to keep, from 100 to 10,000, with 500 as the default. Anything older is deleted automatically, so the table can never grow without bound.
 - You choose the detail level: errors only, warnings and errors, normal activity, or everything.
 - Stripe keys are stripped from entries before they are stored, so the log is safe to read and to paste into a bug report.
+
+**Reporting a problem**
+
+- A **Report Issue** tab gathers a diagnostics report about your installation and opens a prefilled GitHub issue form.
+- The report is built from an allowlist and then scrubbed, so it carries no site address, key, customer detail, invoice number or amount. You see the exact text before anything is sent.
 
 **Updates**
 
@@ -270,7 +276,7 @@ Keys are stored encrypted by WHMCS and are redacted from every log entry.
 
 ## Admin area: health check, logs and database
 
-Open **Addons → NovaStripe Checkout**. It has four tabs: **Health Check**, **Payments**, **Logs** and **Updates**.
+Open **Addons → NovaStripe Checkout**. It has five tabs: **Health Check**, **Payments**, **Logs**, **Updates** and **Report Issue**.
 
 ### Health Check tab
 
@@ -321,6 +327,30 @@ Filter by severity (a level means "this and worse"), by event, or by invoice ID.
 **Retention.** Set **Activity Log Entries To Keep** in the gateway settings; the default is 500. Pruning is automatic: it runs on a fraction of writes and again on every cron run, deleting by row id, so the table stays at the limit without a counting query on every write. **Trim To Retention Limit** forces it now, and **Clear All Logs** empties the table.
 
 **Secrets.** Keys are removed before an entry is stored, including a key quoted back inside a Stripe error message.
+
+---
+
+## Reporting a problem
+
+The **Report Issue** tab does the tedious part of a bug report for you.
+
+It collects a diagnostics report about this installation: the module, WHMCS, PHP and database versions, which PHP extensions are present, the Stripe mode, every setting that is a switch, a number or a choice, whether the database is in sync, payment counts by state, log counts by level, which health checks fail or warn, and which problem events appear in the log.
+
+Then it opens a prefilled GitHub issue form with that report and your versions already filled in, in a new tab, so you can review and edit before submitting.
+
+### What it will not send
+
+The report is assembled from a fixed list of named values, so nothing can reach it unless it is on that list. It is then scrubbed a second time for anything shaped like a URL, hostname, email address, IP address or credential. It never contains:
+
+- your site address, or the callback and return URLs
+- Stripe secret keys, webhook signing secrets or account identifiers
+- client names, email addresses, invoice numbers or payment amounts
+- Stripe session, PaymentIntent or refund identifiers
+- server paths or IP addresses
+
+The full text is shown in the tab before you send it, and there is a copy button if you would rather paste it yourself.
+
+**Security problems do not belong in a public issue.** Use a [private advisory](https://github.com/asma019/Stripe-Checkout-For-WHMCS/security/advisories/new) or email [hello@mehedims.com](mailto:hello@mehedims.com). See [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -486,11 +516,17 @@ The invoice page was rendered before the keys or the mode changed. Reload the in
 
 This is free software maintained in spare time. There is no SLA and no guaranteed response time.
 
-- Bugs and feature requests: [GitHub Issues](https://github.com/asma019/Stripe-Checkout-For-WHMCS/issues)
-- Contact: [hello@mehedims.com](mailto:hello@mehedims.com)
-- Website: [mehedims.com](https://mehedims.com)
+The fastest route is **Addons → NovaStripe Checkout → Report Issue**, which fills in the diagnostics for you.
 
-When reporting a problem, include your WHMCS and PHP versions, the health check results, and the relevant Gateway Log entry with keys and personal data removed.
+- [Payment taken but invoice not marked paid](https://github.com/asma019/Stripe-Checkout-For-WHMCS/issues/new?template=payment_not_credited.yml)
+- [Bug report](https://github.com/asma019/Stripe-Checkout-For-WHMCS/issues/new?template=bug_report.yml)
+- [Feature request](https://github.com/asma019/Stripe-Checkout-For-WHMCS/issues/new?template=feature_request.yml)
+- [Question](https://github.com/asma019/Stripe-Checkout-For-WHMCS/issues/new?template=question.yml)
+- Security: [private advisory](https://github.com/asma019/Stripe-Checkout-For-WHMCS/security/advisories/new) or [hello@mehedims.com](mailto:hello@mehedims.com)
+
+Also see [SUPPORT.md](.github/SUPPORT.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+Website: [mehedims.com](https://mehedims.com) &middot; Contact: [hello@mehedims.com](mailto:hello@mehedims.com)
 
 ---
 

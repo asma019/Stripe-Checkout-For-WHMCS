@@ -1,0 +1,122 @@
+name: Bug report
+description: Something in the module does not behave as documented
+title: "[Bug] "
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        **This issue is public.** Never paste Stripe secret keys, webhook signing
+        secrets, customer names or email addresses, or your site URL. The
+        diagnostics block below is generated for you and contains none of those.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you start
+      options:
+        - label: I ran the health check under Addons, NovaStripe Checkout and worked through any failures
+          required: true
+        - label: I am on the latest release, or I explain below why I cannot be
+          required: true
+        - label: This report contains no Stripe keys, webhook secrets, customer data or site URL
+          required: true
+
+  - type: input
+    id: module-version
+    attributes:
+      label: Module version
+      description: Shown in the gateway settings and on the health check
+      placeholder: "3.0.3"
+    validations:
+      required: true
+
+  - type: input
+    id: whmcs-version
+    attributes:
+      label: WHMCS version
+      placeholder: "8.13.1"
+    validations:
+      required: true
+
+  - type: input
+    id: php-version
+    attributes:
+      label: PHP version
+      placeholder: "8.2.20"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stripe-mode
+    attributes:
+      label: Stripe mode
+      options:
+        - Sandbox
+        - Live
+        - Both
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead
+      placeholder: |
+        The customer paid successfully, but the invoice stayed Unpaid.
+        I expected it to be marked Paid.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create an invoice for 25.00 USD
+        2. Pay it with test card 4242 4242 4242 4242
+        3. Return to the invoice
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reproducible
+    attributes:
+      label: Does it happen every time?
+      options:
+        - Every time
+        - Most of the time
+        - Occasionally
+        - It happened once
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        Copy this from Addons, NovaStripe Checkout, Report Issue. It is
+        generated from an allowlist and contains no site URL, key, customer
+        detail, invoice number or amount.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log entries
+      description: >
+        From the Logs tab, or from Billing, Gateway Log. Remove anything you do
+        not want public, including invoice numbers and amounts.
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Reverse proxy, unusual currency, custom template, or anything else that might matter

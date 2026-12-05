@@ -19,6 +19,7 @@
 
 use NovaStripeCheckout\Autoloader;
 use NovaStripeCheckout\Config;
+use NovaStripeCheckout\Diagnostics;
 use NovaStripeCheckout\HealthCheck;
 use NovaStripeCheckout\ModuleLog;
 use NovaStripeCheckout\PaymentStore;
@@ -40,7 +41,7 @@ function novastripe_checkout_admin_config()
         // the admin module lists.
         'name' => 'NovaStripe Checkout Admin',
         'description' => 'Health check, database setup, activity log, payment audit and updates for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
-        'version' => '3.0.2',
+        'version' => '3.0.3',
         'author' => '<a href="https://mehedims.com" target="_blank" rel="noopener">mehedims.com</a>',
         'language' => 'english',
         'fields' => [],
@@ -126,7 +127,13 @@ function novastripe_checkout_admin_output($vars)
     Config::flush();
     $config = Config::load();
 
-    $tabs = ['health' => 'Health Check', 'payments' => 'Payments', 'logs' => 'Logs', 'updates' => 'Updates'];
+    $tabs = [
+        'health' => 'Health Check',
+        'payments' => 'Payments',
+        'logs' => 'Logs',
+        'updates' => 'Updates',
+        'report' => 'Report Issue',
+    ];
     $tab = isset($_GET['nsctab']) && isset($tabs[$_GET['nsctab']]) ? (string) $_GET['nsctab'] : 'health';
 
     echo '<!-- NovaStripe Checkout for WHMCS by mehedims.com -->';
@@ -160,6 +167,9 @@ function novastripe_checkout_admin_output($vars)
             break;
         case 'updates':
             novastripe_checkout_admin_renderUpdates($config, $moduleLink);
+            break;
+        case 'report':
+            novastripe_checkout_admin_renderReport($config);
             break;
         default:
             novastripe_checkout_admin_renderHealth($config, $moduleLink);
@@ -561,6 +571,71 @@ function novastripe_checkout_admin_renderUpdates(Config $config, $moduleLink)
             : '<p style="color:#777;margin:0">No notes were published for this release.</p>';
         echo '</div>';
     }
+}
+
+/**
+ * Report Issue tab: shows exactly what would be sent, then links to a
+ * prefilled GitHub issue form carrying it.
+ *
+ * The diagnostics are assembled from an allowlist in Diagnostics and then
+ * scrubbed, so no site URL, Stripe key, customer detail, invoice number or
+ * amount can leave the server. The administrator sees the full text before
+ * anything is sent, and can edit or shorten it in the issue form.
+ *
+ * @param Config $config
+ */
+function novastripe_checkout_admin_renderReport(Config $config)
+{
+    $diagnostics = Diagnostics::text($config);
+
+    echo '<div class="infobox"><strong>Issues are public.</strong> The report below is built from a fixed list of '
+        . 'non-identifying values and then scrubbed. It contains no site address, Stripe key, webhook secret, '
+        . 'customer detail, invoice number or payment amount. Read it before you send it.</div>';
+
+    $templates = [
+        'payment_not_credited.yml' => ['Payment taken but invoice not marked paid', 'btn-primary'],
+        'bug_report.yml' => ['Something else is broken', 'btn-default'],
+        'feature_request.yml' => ['Request a feature', 'btn-default'],
+        'question.yml' => ['Ask a question', 'btn-default'],
+    ];
+
+    echo '<h3>Open an issue</h3><p>';
+    foreach ($templates as $template => $meta) {
+        [$label, $class] = $meta;
+        echo '<a class="btn ' . $class . '" style="margin:0 6px 6px 0" target="_blank" rel="noopener" href="'
+            . novastripe_checkout_admin_e(Diagnostics::issueUrl($config, $template)) . '">'
+            . novastripe_checkout_admin_e($label) . '</a> ';
+    }
+    echo '</p><p style="color:#777">The first two carry the report below, plus your module, WHMCS and PHP versions '
+        . 'and the Stripe mode, already filled in. It opens in a new tab so you can review and edit before submitting.</p>';
+
+    echo '<h3>What would be sent</h3>';
+    echo '<textarea id="nsc-diagnostics" class="form-control" rows="26" readonly '
+        . 'style="font-family:Menlo,Consolas,monospace;font-size:12px;background:#fff">'
+        . novastripe_checkout_admin_e($diagnostics)
+        . '</textarea>';
+    echo '<p style="margin-top:8px">'
+        . '<button type="button" class="btn btn-default" onclick="novastripeCopyDiagnostics(this)">Copy to clipboard</button> '
+        . '<span style="color:#777">' . number_format(strlen($diagnostics)) . ' characters</span></p>';
+
+    echo '<script>function novastripeCopyDiagnostics(button){'
+        . 'var box=document.getElementById("nsc-diagnostics");'
+        . 'box.select();box.setSelectionRange(0,box.value.length);'
+        . 'var done=function(){var old=button.innerHTML;button.innerHTML="Copied";'
+        . 'setTimeout(function(){button.innerHTML=old;},1500);};'
+        . 'if(navigator.clipboard&&navigator.clipboard.writeText){'
+        . 'navigator.clipboard.writeText(box.value).then(done,function(){document.execCommand("copy");done();});'
+        . '}else{document.execCommand("copy");done();}}</script>';
+
+    echo '<h3>Never include</h3><ul>'
+        . '<li>Stripe secret keys or webhook signing secrets</li>'
+        . '<li>Your site address, or the callback and return URLs</li>'
+        . '<li>Customer names, email addresses or payment details</li>'
+        . '<li>Stripe session, PaymentIntent or refund identifiers, which identify a real payment</li>'
+        . '</ul>'
+        . '<p>Found a security problem? Do not open a public issue. '
+        . '<a href="https://github.com/asma019/Stripe-Checkout-For-WHMCS/security/advisories/new" target="_blank" rel="noopener">'
+        . 'Report it privately</a> or email <a href="mailto:hello@mehedims.com">hello@mehedims.com</a>.</p>';
 }
 
 /**

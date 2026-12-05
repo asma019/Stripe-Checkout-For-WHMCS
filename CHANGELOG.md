@@ -4,6 +4,16 @@ All notable changes to NovaStripe Checkout for WHMCS.
 
 Maintained by [mehedims.com](https://mehedims.com) &middot; [hello@mehedims.com](mailto:hello@mehedims.com)
 
+## 3.0.3
+
+### Added
+
+- **Report Issue tab** in the admin addon. It assembles a diagnostics report about this installation and opens a prefilled GitHub issue form carrying it, with the module, WHMCS and PHP versions and the Stripe mode already filled in.
+- The report is built from an allowlist of named values and then scrubbed, so it cannot contain the site address, Stripe keys, webhook secrets, customer details, invoice numbers, payment amounts, Stripe identifiers or server paths. The administrator sees the exact text before anything is sent, and can copy it instead of using the link.
+- **Issue forms** for a payment that was taken but not credited, a general bug, a feature request and a question, each asking for what is actually needed to diagnose it. Blank issues are disabled, and security reports are routed to a private advisory.
+- **Repository documentation**: `SECURITY.md` with the reporting process and what is in scope, `CONTRIBUTING.md` with the rules for changes on the payment path, `SUPPORT.md`, a code of conduct, a pull request template and an `.editorconfig`.
+- **Continuous integration** that parses every PHP file on 7.4 through 8.4, validates the JSON and issue forms, checks that every version string agrees, and fails the build if an archive, an editor leftover or anything shaped like a Stripe key is committed.
+
 ## 3.0.2
 
 ### Fixed

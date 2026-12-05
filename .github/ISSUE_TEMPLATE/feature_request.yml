@@ -1,0 +1,54 @@
+name: Feature request
+description: Suggest a capability or an option the module does not have
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Requests that make the module safer, clearer or less work to run are
+        the most likely to land. Anything that would let a Stripe event credit
+        an invoice without verification will not be accepted.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation, not the implementation
+      placeholder: |
+        I take payments in two currencies and want each to settle in its own
+        Stripe currency, rather than converting both into one.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried or considered instead?
+      description: Including other modules, or doing it manually
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: How does this affect taking money?
+      options:
+        - It does not touch the payment path
+        - It changes what the customer is charged
+        - It changes when an invoice is credited
+        - It changes refunds
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: module-version
+    attributes:
+      label: Module version you are on
+      placeholder: "3.0.3"

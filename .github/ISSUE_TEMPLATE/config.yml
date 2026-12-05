@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/asma019/Stripe-Checkout-For-WHMCS/security/advisories/new
+    about: Report privately. Never open a public issue for anything that could be exploited against a live billing system.
+  - name: Documentation
+    url: https://github.com/asma019/Stripe-Checkout-For-WHMCS#readme
+    about: Installation, every setting, webhook events, sandbox testing, refunds and troubleshooting.
+  - name: Changelog
+    url: https://github.com/asma019/Stripe-Checkout-For-WHMCS/blob/main/CHANGELOG.md
+    about: What changed in each release.
+  - name: Email the maintainer
+    url: mailto:hello@mehedims.com
+    about: For anything you would rather not discuss in public.

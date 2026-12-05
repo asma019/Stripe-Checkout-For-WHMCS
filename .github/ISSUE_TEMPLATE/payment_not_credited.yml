@@ -1,0 +1,145 @@
+name: Payment taken but invoice not marked paid
+description: Stripe collected the money and the WHMCS invoice is still unpaid
+title: "[Payment] Invoice not credited"
+labels: ["bug", "payment", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the most common report, and it is usually one of a handful of
+        causes. Working through the checklist below often resolves it outright,
+        and tells us exactly where to look if it does not.
+
+        **This issue is public.** Do not paste Stripe keys, webhook signing
+        secrets, customer details or your site URL. Stripe session and
+        PaymentIntent IDs identify a real payment, so leave them out too.
+
+  - type: checkboxes
+    id: triage
+    attributes:
+      label: What you have already checked
+      description: Tick what you have done. Leave unticked anything you have not.
+      options:
+        - label: I clicked Reconcile Payments Now under Addons, NovaStripe Checkout
+        - label: The health check shows no failures
+        - label: The Stripe webhook endpoint exists and is subscribed to checkout.session.completed and checkout.session.async_payment_succeeded
+        - label: Stripe's webhook delivery log shows a 2xx response for the event
+        - label: The signing secret in WHMCS came from that exact endpoint, in the matching mode
+        - label: The payment appears on the Payments tab of the addon
+
+  - type: dropdown
+    id: payment-state
+    attributes:
+      label: What state does the Payments tab show for it?
+      options:
+        - paid
+        - pending
+        - crediting
+        - failed
+        - expired
+        - No record at all
+        - The database is not in sync
+    validations:
+      required: true
+
+  - type: dropdown
+    id: webhook-response
+    attributes:
+      label: What does Stripe's webhook delivery log show?
+      options:
+        - 200 OK
+        - 400 Invalid signature
+        - 400 other
+        - 404 Module Not Activated
+        - 500
+        - No delivery attempt was made
+        - No webhook endpoint is configured
+        - I have not checked
+    validations:
+      required: true
+
+  - type: dropdown
+    id: method
+    attributes:
+      label: Payment method used
+      options:
+        - Card
+        - Wallet (Apple Pay, Google Pay, Link)
+        - PayPal
+        - Bank debit or transfer
+        - Voucher (Boleto, OXXO, Konbini)
+        - Other
+        - Several
+    validations:
+      required: true
+
+  - type: dropdown
+    id: currency-conversion
+    attributes:
+      label: Was the invoice in the same currency Stripe charged?
+      options:
+        - Same currency
+        - Converted
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: module-version
+    attributes:
+      label: Module version
+      placeholder: "3.0.3"
+    validations:
+      required: true
+
+  - type: input
+    id: whmcs-version
+    attributes:
+      label: WHMCS version
+      placeholder: "8.13.1"
+    validations:
+      required: true
+
+  - type: input
+    id: php-version
+    attributes:
+      label: PHP version
+      placeholder: "8.2.20"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stripe-mode
+    attributes:
+      label: Stripe mode
+      options:
+        - Sandbox
+        - Live
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        Copy this from Addons, NovaStripe Checkout, Report Issue. It contains no
+        site URL, key, customer detail, invoice number or amount.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log entries for the payment
+      description: >
+        From the Logs tab, filtered to the invoice. Remove the invoice number
+        and amounts if you prefer; the event names are the useful part.
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Reverse proxy, firewall or WAF in front of WHMCS, Cloudflare rules, or anything unusual about the setup
