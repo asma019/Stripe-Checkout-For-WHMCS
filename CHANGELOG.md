@@ -4,6 +4,20 @@ All notable changes to NovaStripe Checkout for WHMCS.
 
 Maintained by [mehedims.com](https://mehedims.com) &middot; [hello@mehedims.com](mailto:hello@mehedims.com)
 
+## 3.0.7
+
+### Fixed
+
+- **A payment could be left uncredited forever.** Crediting takes an exclusive claim on the payment record. If the process holding one died part-way through, on a PHP timeout for instance, the claim was never released and nothing could take it over: the invoice stayed unpaid even though Stripe had the money, and every later webhook, return and reconciliation reported it as already handled. A claim older than fifteen minutes can now be taken over, and the takeover is still single-winner.
+- **A concurrent delivery was reported as a completed one.** When two deliveries raced, the one that lost the claim answered "already credited". If the winner then failed, the payment was quietly dropped. The loser now leaves the payment open, so the next delivery or the reconciler finishes it.
+- **The Payment Gateways page and the admin dashboard could block on GitHub.** Both read the release state while rendering, which fetched from GitHub whenever the cache was cold, making an admin page wait on a third party. Both now read the cache only; the cron keeps it warm, and the Updates tab still checks on demand.
+- **A release tag went into admin HTML unchecked.** Tags are now accepted only if they are plain version numbers, and a release name is no longer rendered. A tag is only attacker-influenced if this repository is compromised, but a version string is not a reason to trust input.
+- **Array-valued query parameters raised a TypeError.** A URL like `?nsctab[]=x` crashed the addon page on PHP 8, because an array was used as an array key. Every request value is now narrowed to a string first.
+
+### Changed
+
+- Update backups are pruned to the newest three, so repeated updates cannot fill the disk. Deletion is restricted to directories inside the module's own backups folder whose names are exactly a backup timestamp, and symlinks are removed rather than followed.
+
 ## 3.0.6
 
 ### Fixed

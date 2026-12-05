@@ -41,7 +41,7 @@ function novastripe_checkout_admin_config()
         // the admin module lists.
         'name' => 'NovaStripe Checkout Admin',
         'description' => 'Health check, database setup, activity log, payment audit and updates for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
-        'version' => '3.0.6',
+        'version' => '3.0.7',
         'author' => '<a href="https://mehedims.com" target="_blank" rel="noopener">mehedims.com</a>',
         'language' => 'english',
         'fields' => [],
@@ -134,7 +134,10 @@ function novastripe_checkout_admin_output($vars)
         'updates' => 'Updates',
         'report' => 'Report Issue',
     ];
-    $tab = isset($_GET['nsctab']) && isset($tabs[$_GET['nsctab']]) ? (string) $_GET['nsctab'] : 'health';
+    // A query parameter can arrive as an array, and an array used as an array
+    // key is a TypeError on PHP 8, so every one is narrowed to a string first.
+    $requested = novastripe_checkout_admin_query('nsctab');
+    $tab = isset($tabs[$requested]) ? $requested : 'health';
 
     echo '<!-- NovaStripe Checkout for WHMCS by mehedims.com -->';
     foreach ($notices as $notice) {
@@ -256,7 +259,7 @@ function novastripe_checkout_admin_handlePost(Config $config, $moduleLink)
                     : 'You are running the latest release (' . $status['current'] . ').') . '</div>'];
 
             case 'apply_update':
-                $result = Updater::apply($config, (string) ($_POST['nsc_version'] ?? ''));
+                $result = Updater::apply($config, novastripe_checkout_admin_query('nsc_version', $_POST));
                 $notices = [];
                 if ($result['steps']) {
                     $notices[] = '<div class="infobox"><ul style="margin:0 0 0 18px">'
@@ -394,9 +397,10 @@ function novastripe_checkout_admin_renderLogs(Config $config, $moduleLink)
         return;
     }
 
-    $level = isset($_GET['nsclevel']) && isset(ModuleLog::SEVERITY[$_GET['nsclevel']]) ? (string) $_GET['nsclevel'] : '';
-    $event = isset($_GET['nscevent']) ? substr((string) $_GET['nscevent'], 0, 64) : '';
-    $invoiceId = (int) ($_GET['nscinvoice'] ?? 0);
+    $level = novastripe_checkout_admin_query('nsclevel');
+    $level = isset(ModuleLog::SEVERITY[$level]) ? $level : '';
+    $event = substr(novastripe_checkout_admin_query('nscevent'), 0, 64);
+    $invoiceId = (int) novastripe_checkout_admin_query('nscinvoice');
 
     $total = ModuleLog::total();
     $counts = ModuleLog::levelCounts();
@@ -718,6 +722,25 @@ function novastripe_checkout_admin_statusCell($status)
     [$label, $colour, $background] = $labels[$status] ?? ['Unknown', '#333', '#fff'];
 
     return '<td style="width:150px;color:' . $colour . ';background:' . $background . ';font-weight:bold">' . $label . '</td>';
+}
+
+/**
+ * Read one request value as a string.
+ *
+ * Anything that is not a scalar, such as the array produced by `?x[]=1`,
+ * becomes an empty string rather than reaching code that would use it as an
+ * array key or cast it.
+ *
+ * @param string     $name
+ * @param array|null $source Defaults to the query string
+ * @return string
+ */
+function novastripe_checkout_admin_query($name, ?array $source = null)
+{
+    $source = $source === null ? $_GET : $source;
+    $value = $source[$name] ?? '';
+
+    return is_scalar($value) ? trim((string) $value) : '';
 }
 
 /**

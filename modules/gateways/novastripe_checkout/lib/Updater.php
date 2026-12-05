@@ -132,7 +132,46 @@ class Updater
     }
 
     /**
-     * Short form used by the admin banner and the gateway settings page.
+     * Release state from the cache only.
+     *
+     * Used wherever a page is being rendered: the gateway settings page and
+     * the dashboard widget must not block on GitHub, even for a few seconds,
+     * and never on a cold cache. The cron refreshes the cache, and the
+     * Updates tab can still ask GitHub directly.
+     *
+     * @param Config $config
+     * @return array{available:bool,latest:string,current:string,url:string}
+     */
+    public static function cachedNotice(Config $config)
+    {
+        $current = self::normalise(Config::VERSION);
+        $blank = ['available' => false, 'latest' => '', 'current' => $current, 'url' => self::RELEASES_PAGE];
+
+        try {
+            if (!$config->updateCheckEnabled()) {
+                return $blank;
+            }
+
+            $cached = Meta::getJson(Meta::UPDATE_CACHE);
+            if (!is_array($cached) || empty($cached['releases'])) {
+                return $blank;
+            }
+
+            $state = self::decorate($config, $cached);
+
+            return [
+                'available' => $state['available'],
+                'latest' => $state['latest'],
+                'current' => $state['current'],
+                'url' => $state['url'] !== '' ? $state['url'] : self::RELEASES_PAGE,
+            ];
+        } catch (\Throwable $e) {
+            return $blank;
+        }
+    }
+
+    /**
+     * Release state, refreshing from GitHub when the cache has expired.
      *
      * @param Config $config
      * @return array{available:bool,latest:string,current:string,url:string}
@@ -215,6 +254,11 @@ class Updater
                 @unlink($archive);
             }
 
+            $pruned = self::pruneBackups($root);
+            if ($pruned > 0) {
+                $steps[] = sprintf('Removed %d older backup(s).', $pruned);
+            }
+
             PaymentStore::flushSchemaCache();
             $repaired = PaymentStore::ensureSchema();
             if ($repaired) {
@@ -256,8 +300,8 @@ class Updater
                 continue;
             }
 
-            $tag = (string) ($release['tag_name'] ?? '');
-            if ($tag === '') {
+            $version = self::normalise((string) ($release['tag_name'] ?? ''));
+            if ($version === '') {
                 continue;
             }
 
@@ -294,8 +338,10 @@ class Updater
             }
 
             $releases[] = [
-                'version' => self::normalise($tag),
-                'name' => (string) ($release['name'] ?? $tag),
+                'version' => $version,
+                // The display name is rendered in the admin area, so it is
+                // kept to the version rather than whatever the release is called.
+                'name' => 'Version ' . $version,
                 'notes' => (string) ($release['body'] ?? ''),
                 'published' => (string) ($release['published_at'] ?? ''),
                 'url' => (string) ($release['html_url'] ?? self::RELEASES_PAGE),
@@ -380,12 +426,21 @@ class Updater
     }
 
     /**
+     * Reduce a release tag to a version number.
+     *
+     * The result is compared with version_compare and rendered into admin
+     * HTML, so anything that is not a plain version is rejected rather than
+     * passed through. A tag is attacker-influenced only if this repository is
+     * compromised, but a release name is not a reason to trust a string.
+     *
      * @param string $version
-     * @return string
+     * @return string Empty when the tag is not a version number
      */
     private static function normalise($version)
     {
-        return ltrim(trim((string) $version), 'vV');
+        $version = ltrim(trim((string) $version), 'vV');
+
+        return preg_match('/^\d+(?:\.\d+){0,3}(?:-[A-Za-z0-9.]{1,20})?$/', $version) ? $version : '';
     }
 
     /**
@@ -799,6 +854,85 @@ class Updater
         }
 
         return $backup;
+    }
+
+    /**
+     * Keep only the newest few backups, so repeated updates cannot fill the
+     * disk. Only directories directly inside the module's own backups folder
+     * whose names are exactly a backup timestamp are ever considered.
+     *
+     * @param string $root
+     * @param int    $keep
+     * @return int Backups removed
+     */
+    private static function pruneBackups($root, $keep = 3)
+    {
+        $directory = $root . '/modules/addons/novastripe_checkout_admin/backups';
+        if (!is_dir($directory)) {
+            return 0;
+        }
+
+        $backups = [];
+        foreach (scandir($directory) ?: [] as $entry) {
+            if (preg_match('/^\d{8}-\d{6}$/', $entry) && is_dir($directory . '/' . $entry)) {
+                $backups[] = $entry;
+            }
+        }
+        rsort($backups);
+
+        $removed = 0;
+        foreach (array_slice($backups, max(1, (int) $keep)) as $old) {
+            if (self::deleteBackup($directory, $old)) {
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Delete one backup directory.
+     *
+     * Deliberately narrow: the parent must be the module's own backups folder,
+     * the name must be exactly a backup timestamp, and symlinks are removed
+     * rather than followed, so this cannot be pointed at anything else.
+     *
+     * @param string $parent
+     * @param string $name
+     * @return bool
+     */
+    private static function deleteBackup($parent, $name)
+    {
+        if (!preg_match('/^\d{8}-\d{6}$/', $name)) {
+            return false;
+        }
+        if (substr($parent, -strlen('/novastripe_checkout_admin/backups')) !== '/novastripe_checkout_admin/backups') {
+            return false;
+        }
+
+        return self::removeTree($parent . '/' . $name);
+    }
+
+    /**
+     * @param string $path
+     * @return bool
+     */
+    private static function removeTree($path)
+    {
+        if (is_link($path) || is_file($path)) {
+            return @unlink($path);
+        }
+        if (!is_dir($path)) {
+            return false;
+        }
+
+        foreach (scandir($path) ?: [] as $entry) {
+            if ($entry !== '.' && $entry !== '..') {
+                self::removeTree($path . '/' . $entry);
+            }
+        }
+
+        return @rmdir($path);
     }
 
     /**

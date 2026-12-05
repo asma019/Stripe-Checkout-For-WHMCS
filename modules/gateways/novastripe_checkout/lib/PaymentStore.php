@@ -33,6 +33,13 @@ class PaymentStore
     const STATE_FAILED = 'failed';
     const STATE_EXPIRED = 'expired';
 
+    /**
+     * How long a crediting claim may be held before another process may take
+     * it over. A claim is only held across one addInvoicePayment() call, so
+     * anything older than this means the holder died part-way through.
+     */
+    const CREDITING_STALE_SECONDS = 900;
+
     /** @var array|null Schema probe result for this request */
     private static $schemaMemo;
 
@@ -324,23 +331,42 @@ class PaymentStore
 
     /**
      * Atomically take ownership of crediting a payment. Only the caller that
-     * receives true may apply the payment to WHMCS, so concurrent webhook and
-     * return-page deliveries cannot double-credit an invoice.
+     * receives true may apply the payment to WHMCS, so concurrent webhook,
+     * return-page and cron deliveries cannot double-credit an invoice.
+     *
+     * A claim is normally released within the same request. If the process
+     * holding one dies first, for example on a PHP timeout between the claim
+     * and the payment being recorded, the claim is taken over once it is
+     * older than CREDITING_STALE_SECONDS. Without that, a payment Stripe had
+     * already collected would stay uncredited forever and every later
+     * delivery would report it as already handled.
      *
      * @param int $id
      * @return bool
      */
     public function claimForCrediting($id)
     {
+        $now = gmdate('Y-m-d H:i:s');
+
         $claimed = Capsule::table(self::PAYMENTS_TABLE)
             ->where('id', (int) $id)
             ->whereIn('state', [self::STATE_CREATED, self::STATE_PENDING, self::STATE_FAILED])
-            ->update([
-                'state' => self::STATE_CREDITING,
-                'updated_at' => gmdate('Y-m-d H:i:s'),
-            ]);
+            ->update(['state' => self::STATE_CREDITING, 'updated_at' => $now]);
 
-        return $claimed === 1;
+        if ($claimed === 1) {
+            return true;
+        }
+
+        // Take over an abandoned claim. The row lock on this statement makes
+        // the takeover itself single-winner: a second caller finds the
+        // timestamp already moved and matches nothing.
+        $reclaimed = Capsule::table(self::PAYMENTS_TABLE)
+            ->where('id', (int) $id)
+            ->where('state', self::STATE_CREDITING)
+            ->where('updated_at', '<', gmdate('Y-m-d H:i:s', time() - self::CREDITING_STALE_SECONDS))
+            ->update(['state' => self::STATE_CREDITING, 'updated_at' => $now]);
+
+        return $reclaimed === 1;
     }
 
     /**

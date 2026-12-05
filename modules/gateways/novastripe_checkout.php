@@ -138,27 +138,25 @@ function novastripe_checkout_config()
     try {
         // _config() receives no parameters from WHMCS, so the settings come
         // from the database rather than from $params or getGatewayVariables().
-        $update = Updater::notice(Config::fromDatabase());
+        // cachedNotice() never contacts GitHub: this page must not wait on a
+        // third party, and the cron keeps the cache warm.
+        $update = Updater::cachedNotice(Config::fromDatabase());
         $updateValue = $update['available']
             ? 'Version ' . $update['latest'] . ' is available. You are running ' . $update['current']
                 . '. Open Addons, NovaStripe Checkout, Updates to see what changed and install it.'
             : 'Running ' . $update['current'] . '.'
-                . ($update['latest'] !== '' ? ' This is the latest release.' : ' Release check unavailable right now.');
-    } catch (\Throwable $e) {
-        $updateValue = 'Running ' . Config::VERSION . '. Release check unavailable right now.';
-    }
+                . ($update['latest'] !== '' ? ' This is the latest release.' : ' Open the Updates tab to check for a newer one.');
 
-    try {
         $parts = [];
         if (!PaymentStore::isReady()) {
             $parts[] = 'DATABASE NOT IN SYNC, payments are disabled';
         }
-        $pending = Updater::notice(Config::fromDatabase());
-        if ($pending['available']) {
-            $parts[] = 'version ' . $pending['latest'] . ' available';
+        if ($update['available']) {
+            $parts[] = 'version ' . $update['latest'] . ' available';
         }
         $statusLine = $parts ? implode(', ', $parts) : 'ready';
     } catch (\Throwable $e) {
+        $updateValue = 'Running ' . Config::VERSION . '. Release check unavailable right now.';
         $statusLine = 'status unavailable';
     }
 

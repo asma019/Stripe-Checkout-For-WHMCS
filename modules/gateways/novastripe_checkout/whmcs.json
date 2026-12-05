@@ -4,7 +4,7 @@
     "name": "novastripe_checkout",
     "license": "MIT",
     "category": "payments",
-    "version": "3.0.6",
+    "version": "3.0.7",
     "description": {
         "name": "NovaStripe Checkout",
         "tagline": "Accept payments through the Stripe-hosted Checkout page and mark invoices paid automatically."

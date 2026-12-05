@@ -383,7 +383,7 @@ It is off by default on purpose: it overwrites live payment code. When you use i
 - refuses unless the archive URL belongs to this project's GitHub repository, over HTTPS, including after redirects,
 - refuses an archive that does not contain this module's files,
 - writes only the module's own files and rejects any archive entry that points outside them,
-- backs up the current files to `modules/addons/novastripe_checkout_admin/backups/<timestamp>/` first, and restores them if any step fails,
+- backs up the current files to `modules/addons/novastripe_checkout_admin/backups/<timestamp>/` first, keeps the newest three backups, and restores them if any step fails,
 - repairs the database afterwards and logs every step.
 
 Do not run it while customers are paying, and take your own backup of a production system first. If your module directories are not writable, which is a reasonable hardening choice, the health check says so and you should update by hand.

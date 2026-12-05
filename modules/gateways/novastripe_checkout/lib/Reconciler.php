@@ -81,6 +81,7 @@ class Reconciler
                     break;
                 case PaymentProcessor::AWAITING_PAYMENT:
                 case PaymentProcessor::RETRY:
+                case PaymentProcessor::IN_PROGRESS:
                     $report['pending']++;
                     break;
                 case PaymentProcessor::REJECTED:

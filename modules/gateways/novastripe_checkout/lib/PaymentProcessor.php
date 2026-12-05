@@ -36,6 +36,7 @@ class PaymentProcessor
     const AWAITING_PAYMENT = 'awaiting_payment';
     const EXPIRED = 'expired';
     const IGNORED = 'ignored';
+    const IN_PROGRESS = 'in_progress';
     const REJECTED = 'rejected';
     const RETRY = 'retry';
 
@@ -161,7 +162,11 @@ class PaymentProcessor
         }
 
         if (!$store->claimForCrediting($payment->id)) {
-            return $this->result(self::ALREADY_CREDITED, 'Another process is crediting this payment.', $invoiceId);
+            // Another delivery holds the claim. Reporting this as credited
+            // would be a lie if that process then failed, so it is left open:
+            // the next delivery sees the final state, and the reconciler takes
+            // over a claim its holder never released.
+            return $this->result(self::IN_PROGRESS, 'Another process is crediting this payment.', $invoiceId);
         }
 
         try {

@@ -171,6 +171,7 @@ class WebhookController
             case PaymentProcessor::AWAITING_PAYMENT:
             case PaymentProcessor::EXPIRED:
             case PaymentProcessor::IGNORED:
+            case PaymentProcessor::IN_PROGRESS:
                 $this->respond(200, $result['message']);
                 break;
 

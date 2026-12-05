@@ -19,7 +19,7 @@ use WHMCS\Database\Capsule;
 class Config
 {
     const MODULE_NAME = 'novastripe_checkout';
-    const VERSION = '3.0.6';
+    const VERSION = '3.0.7';
 
     /** Exchange-rate sources the module accepts (also the dropdown options). */
     const EXCHANGE_SOURCES = [

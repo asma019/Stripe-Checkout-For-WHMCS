@@ -68,7 +68,8 @@ class NovaStripeCheckoutWidget extends \WHMCS\Module\AbstractWidget
 
             // No Stripe calls: the dashboard must not wait on a third party.
             $health = (new HealthCheck($config))->run(false);
-            $update = Updater::notice($config);
+            // Cache only: the dashboard must never block on GitHub.
+            $update = Updater::cachedNotice($config);
             $payments = PaymentStore::stateCounts();
             $levels = ModuleLog::levelCounts();
 
