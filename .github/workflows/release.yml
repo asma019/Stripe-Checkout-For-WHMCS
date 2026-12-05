@@ -1,0 +1,135 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish, for example v3.0.7
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Nothing ships without passing the same checks as a pull request.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Tag must match the version in the code
+        id: resolve
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          CODE=$(grep -oP "const VERSION = '\K[^']+" modules/gateways/novastripe_checkout/lib/Config.php)
+
+          echo "tag:  $TAG"
+          echo "code: $CODE"
+
+          if [ "$VERSION" != "$CODE" ]; then
+            echo "::error::Tag $TAG does not match Config::VERSION $CODE. Releasing it would ship a build that reports the wrong version."
+            exit 1
+          fi
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::$VERSION is not a three-part version"
+            exit 1
+          fi
+          if ! grep -q "^## $VERSION$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $VERSION' section"
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish
+    needs: [ci, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Build the asset
+        run: |
+          ASSET="novastripe-checkout-${VERSION}.zip"
+          # Built with the zip CLI on Linux, so it can never carry the
+          # __MACOSX padding the macOS Finder adds.
+          zip -qr "$ASSET" modules LICENSE README.md CHANGELOG.md SECURITY.md CONTRIBUTING.md
+          sha256sum "$ASSET" | tee "${ASSET}.sha256"
+
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+          echo "entries: $(unzip -Z1 "$ASSET" | wc -l)"
+
+          if [ "$(unzip -Z1 "$ASSET" | grep -cE '__MACOSX|/\._|\.DS_Store' || true)" != "0" ]; then
+            echo "::error::The archive contains editor or Finder leftovers"; exit 1
+          fi
+          for required in \
+            modules/gateways/novastripe_checkout.php \
+            modules/gateways/callback/novastripe_checkout.php \
+            modules/gateways/novastripe_checkout/pay.php \
+            modules/gateways/novastripe_checkout/return.php \
+            modules/addons/novastripe_checkout_admin/novastripe_checkout_admin.php \
+            modules/addons/novastripe_checkout_admin/widget.php ; do
+            unzip -Z1 "$ASSET" | grep -qx "$required" \
+              || { echo "::error::$required is missing from the archive"; exit 1; }
+          done
+          echo "Archive contents verified."
+
+      - name: Extract the release notes
+        run: |
+          python3 - <<'PY' > notes.md
+          import os, pathlib, re
+          version = os.environ['VERSION']
+          text = pathlib.Path('CHANGELOG.md').read_text()
+          match = re.search(rf'^## {re.escape(version)}$(.*?)(?=^## |\Z)', text, re.S | re.M)
+          print(f'## {version}')
+          print(match.group(1).strip() if match else 'See CHANGELOG.md.')
+          print()
+          print('---')
+          print()
+          print('Install by uploading the `modules/` directory from the asset below over your existing one,')
+          print('then run **Verify / Repair Database** under Addons, NovaStripe Checkout.')
+          print()
+          print('Maintained by [mehedims.com](https://mehedims.com) &middot; hello@mehedims.com')
+          PY
+          cat notes.md
+
+      - name: Publish the release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists, updating it."
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+            gh release upload "$TAG" "$ASSET" "${ASSET}.sha256" --clobber
+          else
+            gh release create "$TAG" "$ASSET" "${ASSET}.sha256" \
+              --title "$TAG" --notes-file notes.md --verify-tag
+          fi
+
+      - name: Confirm what was published
+        run: |
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,assets \
+            --jq '"tag: \(.tagName)  draft: \(.isDraft)  prerelease: \(.isPrerelease)\nassets: " + ([.assets[].name] | join(", "))'

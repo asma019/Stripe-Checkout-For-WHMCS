@@ -1,0 +1,212 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Called by the release pipeline, so nothing ships without passing CI.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  syntax:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 7.4 is the documented minimum; the rest are what WHMCS runs on.
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, json, zip
+          coverage: none
+          tools: none
+
+      - name: Parse every file
+        run: |
+          failed=0
+          while IFS= read -r file; do
+            if ! php -l "$file" > /dev/null 2>&1; then
+              echo "::error file=$file::Syntax error"
+              php -l "$file" || true
+              failed=1
+            fi
+          done < <(find modules -type f -name '*.php')
+          [ "$failed" -eq 0 ] && echo "All PHP files parse on ${{ matrix.php }}."
+          exit $failed
+
+      - name: Entry points are callable
+        # php -l cannot see a variable that only exists in another function,
+        # which is how a fatal error on the Payment Gateways page once shipped.
+        # These call the entry points the way WHMCS calls them, on every
+        # supported PHP version, because that bug was version specific.
+        run: php -d error_reporting=E_ALL .github/ci/entrypoints.php
+
+  metadata:
+    name: Metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON
+        run: |
+          for file in $(find . -name '*.json' -not -path './.git/*'); do
+            python3 -m json.tool "$file" > /dev/null && echo "ok   $file"
+          done
+
+      - name: Validate YAML
+        run: |
+          pip install --quiet pyyaml
+          python3 - <<'PY'
+          import pathlib, sys
+          import yaml
+          failed = []
+          for path in sorted(pathlib.Path('.github').rglob('*.yml')):
+              try:
+                  yaml.safe_load(path.read_text())
+                  print('ok  ', path)
+              except Exception as error:
+                  print(f'::error file={path}::{error}')
+                  failed.append(path)
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Issue forms are well formed
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          import yaml
+          problems = []
+          for path in sorted(pathlib.Path('.github/ISSUE_TEMPLATE').glob('*.yml')):
+              if path.name == 'config.yml':
+                  continue
+              form = yaml.safe_load(path.read_text())
+              for key in ('name', 'description', 'body'):
+                  if key not in form:
+                      problems.append(f'{path}: missing {key}')
+              seen = set()
+              for field in form.get('body', []):
+                  kind = field.get('type')
+                  if kind not in ('markdown', 'input', 'textarea', 'dropdown', 'checkboxes'):
+                      problems.append(f'{path}: unsupported field type {kind}')
+                  if kind != 'markdown':
+                      ident = field.get('id')
+                      if not ident:
+                          problems.append(f'{path}: a {kind} field has no id, so it cannot be prefilled')
+                      elif ident in seen:
+                          problems.append(f'{path}: duplicate field id {ident}')
+                      else:
+                          seen.add(ident)
+                  if kind == 'dropdown' and not field.get('attributes', {}).get('options'):
+                      problems.append(f'{path}: dropdown {field.get("id")} has no options')
+              print('ok  ', path)
+          if problems:
+              print('\n'.join(f'::error::{p}' for p in problems))
+              sys.exit(1)
+          PY
+
+      - name: Versions agree
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+          config = pathlib.Path('modules/gateways/novastripe_checkout/lib/Config.php').read_text()
+          version = re.search(r"const VERSION = '([^']+)'", config).group(1)
+          problems = []
+          for meta in ['modules/gateways/novastripe_checkout/whmcs.json',
+                       'modules/addons/novastripe_checkout_admin/whmcs.json']:
+              found = json.loads(pathlib.Path(meta).read_text())['version']
+              if found != version:
+                  problems.append(f'{meta} says {found}, Config says {version}')
+          addon = pathlib.Path('modules/addons/novastripe_checkout_admin/novastripe_checkout_admin.php').read_text()
+          found = re.search(r"'version' => '([^']+)'", addon).group(1)
+          if found != version:
+              problems.append(f"addon _config() says {found}, Config says {version}")
+          if not re.match(r'^\d+\.\d+\.\d+$', version):
+              problems.append(f'{version} is not a three-part version')
+          if problems:
+              print('\n'.join(f'::error::{p}' for p in problems))
+              sys.exit(1)
+          print(f'All version strings agree on {version}.')
+          PY
+
+      - name: Changelog covers this version
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          version = re.search(r"const VERSION = '([^']+)'",
+                              pathlib.Path('modules/gateways/novastripe_checkout/lib/Config.php').read_text()).group(1)
+          changelog = pathlib.Path('CHANGELOG.md').read_text()
+          if f'## {version}' not in changelog:
+              print(f'::error::CHANGELOG.md has no section for {version}')
+              sys.exit(1)
+          print(f'CHANGELOG.md documents {version}.')
+          PY
+
+      - name: Nothing that should not be committed
+        run: |
+          found=$(find . -path ./.git -prune -o \
+            \( -iname '*.zip' -o -iname '*.tar.gz' -o -iname '.DS_Store' \
+               -o -iname '*.bak' -o -iname '*.orig' -o -iname '*~' \) -print)
+          if [ -n "$found" ]; then
+            echo "::error::These should not be committed:"; echo "$found"; exit 1
+          fi
+          echo "No archives or editor leftovers committed."
+
+      - name: No credentials committed
+        run: |
+          if grep -rniE '(sk|rk)_(live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}' \
+               --exclude-dir=.git --exclude-dir=.github . ; then
+            echo "::error::A Stripe key pattern appears in the tree"; exit 1
+          fi
+          echo "No Stripe key patterns found."
+
+      - name: Ownership intact
+        # Every shipped file carries the maintainer's attribution.
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          required = ('mehedims.com', 'hello@mehedims.com',
+                      'github.com/asma019/Stripe-Checkout-For-WHMCS')
+          missing = []
+          for path in pathlib.Path('modules').rglob('*.php'):
+              text = path.read_text()
+              for value in required:
+                  if value not in text:
+                      missing.append(f'{path} is missing {value}')
+          if missing:
+              print('\n'.join(f'::error::{m}' for m in missing))
+              sys.exit(1)
+          print('Attribution present in every PHP file.')
+          PY
+
+  ci:
+    # One stable check for branch protection to require. Matrix entries can be
+    # added or removed without having to update the protection rules.
+    name: CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    needs: [syntax, metadata]
+    if: always()
+    steps:
+      - name: Verify every job passed
+        run: |
+          echo "syntax:   ${{ needs.syntax.result }}"
+          echo "metadata: ${{ needs.metadata.result }}"
+          if [ "${{ needs.syntax.result }}" != "success" ] || [ "${{ needs.metadata.result }}" != "success" ]; then
+            echo "::error::CI did not pass"; exit 1
+          fi
+          echo "CI passed."

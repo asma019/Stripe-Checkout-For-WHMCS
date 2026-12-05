@@ -70,9 +70,19 @@ The codebase follows PSR-12 loosely, with a few habits worth keeping:
 There is no test suite in the repository. Payment behaviour depends on WHMCS
 and Stripe, so testing means a real sandbox run.
 
+Run the checks CI will run:
+
+```bash
+find modules -name '*.php' -print0 | xargs -0 -n1 php -l
+php .github/ci/entrypoints.php
+```
+
+The second one calls the WHMCS entry points the way WHMCS calls them, which
+catches a fatal error on an admin page that `php -l` cannot see.
+
 Minimum for anything on the payment path:
 
-1. `php -l` on every changed file.
+1. Both commands above pass.
 2. A sandbox payment, same currency, with the invoice reaching **Paid**.
 3. A sandbox payment with conversion, if you touched currency handling.
 4. A replayed webhook, confirming the invoice is credited once. Use **Resend** in the Stripe Dashboard.
@@ -103,7 +113,10 @@ Maintainer only:
    zip -r novastripe-checkout-X.Y.Z.zip modules LICENSE README.md CHANGELOG.md
    ```
 
-5. Publish the release with that single asset and the changelog as the body. The in-module updater reads both.
+5. Push the tag. The release pipeline checks the tag matches `Config::VERSION`, runs CI, builds the archive on Linux so it cannot carry Finder padding, verifies the archive contents, and publishes the release with the changelog section as the body and a `.sha256` alongside it.
+
+Pushing a tag whose version does not match the code, or that has no changelog
+section, fails the pipeline instead of publishing a mislabelled build.
 
 ## Licence
 
