@@ -5,3 +5,7 @@ Thumbs.db
 # Optional local Stripe SDK install
 modules/gateways/novastripe_checkout/vendor/
 composer.lock
+
+# Release archives are published as GitHub release assets, not committed
+*.zip
+*.tar.gz
