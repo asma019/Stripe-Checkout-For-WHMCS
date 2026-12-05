@@ -4,6 +4,22 @@ All notable changes to NovaStripe Checkout for WHMCS.
 
 Maintained by [mehedims.com](https://mehedims.com) &middot; [hello@mehedims.com](mailto:hello@mehedims.com)
 
+## 3.0.5
+
+### Fixed
+
+- **The Payment Gateways page threw a TypeError and would not open.** The version row added in 3.0.1 read a `$params` variable that does not exist inside the gateway's `_config()` function, because WHMCS calls that function with no arguments. On PHP 8 that is fatal, so the whole page broke. Settings are now read from the database with `Config::fromDatabase()`, which is safe in that context.
+- Both informational rows on the settings page are now wrapped so they can never take the page down again. Without that page an administrator cannot reach the settings, including to fix whatever broke.
+
+### Added
+
+- **Admin dashboard widget.** The WHMCS admin home page now shows the installed version and any available update, the Stripe mode, health check totals, payment counts, refunds awaiting settlement and recent log errors, with links to each tab. It makes no Stripe calls and is cached, so the dashboard stays fast.
+- Continuous integration now calls every WHMCS entry point the way WHMCS calls it, and renders the widget in each of its states. `php -l` cannot see a variable that only exists in another function, which is exactly how the 3.0.1 regression reached a release.
+
+### Changed
+
+- The admin home banner now covers only the blocking case, an out-of-sync database. Version and status moved to the widget, so the same thing is not announced twice.
+
 ## 3.0.4
 
 ### Changed

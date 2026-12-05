@@ -56,6 +56,11 @@ Built and maintained by [mehedims.com](https://mehedims.com) &middot; [hello@meh
 - A test-mode Stripe event can never credit an invoice while the gateway is live, and a live event can never credit while it is in sandbox.
 - One callback URL serves both Stripe webhook endpoints.
 
+**Admin dashboard widget**
+
+- The WHMCS admin home page shows the version and any available update, the Stripe mode, health totals, payment counts, pending refunds and recent errors, with links into each tab.
+- It makes no Stripe calls and is cached, so it does not slow the dashboard down.
+
 **Admin health check**
 
 - Checks PHP version and extensions, the Stripe SDK, database sync, gateway state and mode, the key pair and whether it matches the mode, the webhook signing secret, live Stripe connectivity, whether a Stripe webhook endpoint for your site exists with the required events subscribed, the exchange-rate source, payment counts, payments left unresolved, and refunds Stripe has not settled.

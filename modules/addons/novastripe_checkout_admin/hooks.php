@@ -6,8 +6,8 @@
  *   - every WHMCS cron run re-checks payments that left Checkout without a
  *     confirmed outcome, so a missed webhook still marks the invoice paid,
  *     and trims the activity log to its retention limit
- *   - the admin area shows a banner when the database is out of sync or a
- *     new version is available
+ *   - the admin home page carries a status widget, and a banner if the
+ *     database is out of sync
  *
  * @see https://developers.whmcs.com/hooks/
  *
@@ -98,21 +98,12 @@ add_hook('AdminAreaFooterOutput', 1, static function ($vars) {
             return '';
         }
 
-        $addonLink = 'addonmodules.php?module=novastripe_checkout_admin';
-
+        // Only the blocking condition goes here. Version and status live in
+        // the dashboard widget, which should not be duplicated by a banner.
         if (!PaymentStore::isReady()) {
             return '<div class="alert alert-danger" style="margin:15px">'
                 . '<strong>NovaStripe Checkout:</strong> the payment database is not in sync, so payments are disabled. '
-                . '<a href="' . $addonLink . '">Create / Repair Database</a>.'
-                . '</div>';
-        }
-
-        $update = Updater::notice($config);
-        if ($update['available']) {
-            return '<div class="alert alert-info" style="margin:15px">'
-                . '<strong>NovaStripe Checkout ' . htmlspecialchars($update['latest'], ENT_QUOTES, 'UTF-8') . ' is available.</strong> '
-                . 'You are running ' . htmlspecialchars($update['current'], ENT_QUOTES, 'UTF-8') . '. '
-                . '<a href="' . $addonLink . '&nsctab=updates">See what changed</a>.'
+                . '<a href="addonmodules.php?module=novastripe_checkout_admin">Create / Repair Database</a>.'
                 . '</div>';
         }
 
@@ -120,5 +111,19 @@ add_hook('AdminAreaFooterOutput', 1, static function ($vars) {
     } catch (\Throwable $e) {
         // A footer hook must never break the admin area.
         return '';
+    }
+});
+
+add_hook('AdminHomeWidgets', 1, static function () {
+    try {
+        // Declaring the class needs WHMCS's widget base class, which only
+        // exists in the admin area, so it is required here rather than at the
+        // top of a file that loads on every request.
+        require_once __DIR__ . '/widget.php';
+
+        return class_exists('NovaStripeCheckoutWidget') ? new NovaStripeCheckoutWidget() : null;
+    } catch (\Throwable $e) {
+        // A broken widget must never take down the admin home page.
+        return null;
     }
 });

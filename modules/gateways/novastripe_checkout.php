@@ -120,18 +120,32 @@ function novastripe_checkout_config()
         $currencyOptions[$code] = $code;
     }
 
-    $storage = PaymentStore::schemaStatus();
-    $storageValue = $storage['ready']
-        ? 'In sync. ' . $storage['message']
-        : 'NOT IN SYNC. ' . $storage['message'] . ' Open Addons, NovaStripe Checkout, and use Create / Repair Database.';
+    // The two informational rows below are conveniences. Nothing here may be
+    // allowed to break this page: without it an administrator cannot reach
+    // the gateway settings at all, including to fix whatever went wrong.
+    $storageValue = 'Status unavailable.';
+    try {
+        $storage = PaymentStore::schemaStatus();
+        $storageValue = $storage['ready']
+            ? 'In sync. ' . $storage['message']
+            : 'NOT IN SYNC. ' . $storage['message'] . ' Open Addons, NovaStripe Checkout, and use Create / Repair Database.';
+    } catch (\Throwable $e) {
+        $storageValue = 'Could not check the database: ' . $e->getMessage();
+    }
 
-    $config = new Config($params);
-    $update = Updater::notice($config);
-    $updateValue = $update['available']
-        ? 'Version ' . $update['latest'] . ' is available. You are running ' . $update['current']
-            . '. Open Addons, NovaStripe Checkout, Updates to see what changed and install it.'
-        : 'Running ' . $update['current'] . '.'
-            . ($update['latest'] !== '' ? ' This is the latest release.' : ' Release check unavailable right now.');
+    $updateValue = 'Running ' . Config::VERSION . '.';
+    try {
+        // _config() receives no parameters from WHMCS, so the settings come
+        // from the database rather than from $params or getGatewayVariables().
+        $update = Updater::notice(Config::fromDatabase());
+        $updateValue = $update['available']
+            ? 'Version ' . $update['latest'] . ' is available. You are running ' . $update['current']
+                . '. Open Addons, NovaStripe Checkout, Updates to see what changed and install it.'
+            : 'Running ' . $update['current'] . '.'
+                . ($update['latest'] !== '' ? ' This is the latest release.' : ' Release check unavailable right now.');
+    } catch (\Throwable $e) {
+        $updateValue = 'Running ' . Config::VERSION . '. Release check unavailable right now.';
+    }
 
     return [
         'FriendlyName' => [

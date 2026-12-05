@@ -14,10 +14,12 @@
 
 namespace NovaStripeCheckout;
 
+use WHMCS\Database\Capsule;
+
 class Config
 {
     const MODULE_NAME = 'novastripe_checkout';
-    const VERSION = '3.0.4';
+    const VERSION = '3.0.5';
 
     /** Exchange-rate sources the module accepts (also the dropdown options). */
     const EXCHANGE_SOURCES = [
@@ -123,6 +125,34 @@ class Config
     public static function flush()
     {
         self::$loaded = null;
+    }
+
+    /**
+     * Settings read straight from the gateway table.
+     *
+     * The gateway's own _config() function runs while WHMCS is still building
+     * the configuration array, and it is handed no parameters, so neither the
+     * usual $params nor getGatewayVariables() is available there. This reads
+     * the stored settings directly instead.
+     *
+     * Password fields stay encrypted in that table, so only non-secret
+     * settings may be read from the result.
+     *
+     * @return self
+     */
+    public static function fromDatabase()
+    {
+        $settings = [];
+
+        try {
+            foreach (Capsule::table('tblpaymentgateways')->where('gateway', self::MODULE_NAME)->get() as $row) {
+                $settings[(string) $row->setting] = (string) $row->value;
+            }
+        } catch (\Throwable $e) {
+            $settings = [];
+        }
+
+        return new self($settings);
     }
 
     /** @return bool Whether the gateway is activated in WHMCS */
