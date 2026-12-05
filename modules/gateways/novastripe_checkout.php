@@ -133,6 +133,7 @@ function novastripe_checkout_config()
         $storageValue = 'Could not check the database: ' . $e->getMessage();
     }
 
+    $statusLine = 'see the Sandbox Mode row below for status';
     $updateValue = 'Running ' . Config::VERSION . '.';
     try {
         // _config() receives no parameters from WHMCS, so the settings come
@@ -147,31 +148,36 @@ function novastripe_checkout_config()
         $updateValue = 'Running ' . Config::VERSION . '. Release check unavailable right now.';
     }
 
+    try {
+        $parts = [];
+        if (!PaymentStore::isReady()) {
+            $parts[] = 'DATABASE NOT IN SYNC, payments are disabled';
+        }
+        $pending = Updater::notice(Config::fromDatabase());
+        if ($pending['available']) {
+            $parts[] = 'version ' . $pending['latest'] . ' available';
+        }
+        $statusLine = $parts ? implode(', ', $parts) : 'ready';
+    } catch (\Throwable $e) {
+        $statusLine = 'status unavailable';
+    }
+
     return [
+        // FriendlyName is the only entry WHMCS documents as type System, so
+        // the status lines ride along in its value rather than inventing extra
+        // System rows: an unrecognised field type can cost every field after it.
         'FriendlyName' => [
             'Type' => 'System',
-            'Value' => 'NovaStripe Checkout ' . Config::VERSION . ' by mehedims.com',
-        ],
-        'databaseStatus' => [
-            'FriendlyName' => 'Database Status',
-            'Type' => 'System',
-            'Value' => $storageValue,
-        ],
-        'healthCheckLink' => [
-            'FriendlyName' => 'Health Check',
-            'Type' => 'System',
-            'Value' => 'Addons, NovaStripe Checkout: connectivity, webhook, database, logs and payment diagnostics.',
-        ],
-        'updateStatus' => [
-            'FriendlyName' => 'Version',
-            'Type' => 'System',
-            'Value' => $updateValue,
+            'Value' => 'NovaStripe Checkout ' . Config::VERSION . ' by mehedims.com &mdash; ' . $statusLine,
         ],
 
         'TestMode' => [
             'FriendlyName' => 'Sandbox Mode',
             'Type' => 'yesno',
-            'Description' => 'Use Stripe test keys. Turn this off for production. Sandbox payments can never credit invoices with live keys, or the reverse.',
+            'Description' => 'Use Stripe test keys. Turn this off for production. Sandbox payments can never credit invoices with live keys, or the reverse.'
+                . '<br><strong>' . $storageValue . '</strong>'
+                . '<br>' . $updateValue
+                . '<br>Health check, activity log, payment audit and updates: <a href="addonmodules.php?module=novastripe_checkout_admin">Addons, NovaStripe Checkout</a>.',
         ],
 
         'StripeSkLive' => [

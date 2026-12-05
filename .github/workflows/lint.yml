@@ -103,11 +103,19 @@ jobs:
               if (is_array($config)) {
                   $run('config fields are well formed', function () use ($config) {
                       if (!isset($config['FriendlyName'])) { throw new \Exception('missing FriendlyName'); }
-                      $allowed = ['text','password','yesno','dropdown','radio','textarea','System'];
+                      // Only these are documented. System is documented for
+                      // FriendlyName alone, and WHMCS may drop an unknown type
+                      // together with every field that follows it.
+                      $allowed = ['text','password','yesno','dropdown','radio','textarea'];
                       foreach ($config as $key => $field) {
                           if (!is_array($field) || !isset($field['Type'])) { throw new \Exception("field '$key' has no Type"); }
-                          if (!in_array($field['Type'], $allowed, true)) { throw new \Exception("field '$key' Type '{$field['Type']}' is not supported"); }
+                          if ($key === 'FriendlyName') {
+                              if ($field['Type'] !== 'System') { throw new \Exception("FriendlyName must be type System"); }
+                              continue;
+                          }
+                          if (!in_array($field['Type'], $allowed, true)) { throw new \Exception("field '$key' uses undocumented Type '{$field['Type']}'"); }
                           if ($field['Type'] === 'dropdown' && empty($field['Options'])) { throw new \Exception("dropdown '$key' has no Options"); }
+                          if (empty($field['FriendlyName'])) { throw new \Exception("field '$key' has no FriendlyName"); }
                       }
                       return true;
                   });

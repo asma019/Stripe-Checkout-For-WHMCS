@@ -4,6 +4,13 @@ All notable changes to NovaStripe Checkout for WHMCS.
 
 Maintained by [mehedims.com](https://mehedims.com) &middot; [hello@mehedims.com](mailto:hello@mehedims.com)
 
+## 3.0.6
+
+### Fixed
+
+- **Settings could be missing from the Payment Gateways page.** Three informational rows added in 3.0.1 used `Type => System`, which WHMCS documents only for the `FriendlyName` entry. An unrecognised field type can be dropped along with every field after it, which hid the real settings, **Allow One-Click Update** among them. Every field now uses a documented type, and the status lines moved into the `FriendlyName` value and the first setting's description.
+- Continuous integration now rejects any gateway setting that uses an undocumented field type, requires `FriendlyName` to be the only `System` entry, and requires every setting to have a label.
+
 ## 3.0.5
 
 ### Fixed
