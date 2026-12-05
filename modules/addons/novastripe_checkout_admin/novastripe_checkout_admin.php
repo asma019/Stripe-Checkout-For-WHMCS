@@ -40,7 +40,7 @@ function novastripe_checkout_admin_config()
         // the admin module lists.
         'name' => 'NovaStripe Checkout Admin',
         'description' => 'Health check, database setup, activity log, payment audit and updates for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
-        'version' => '3.0.1',
+        'version' => '3.0.2',
         'author' => '<a href="https://mehedims.com" target="_blank" rel="noopener">mehedims.com</a>',
         'language' => 'english',
         'fields' => [],

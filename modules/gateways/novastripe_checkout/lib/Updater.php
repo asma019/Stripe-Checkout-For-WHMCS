@@ -71,8 +71,8 @@ class Updater
      * @param bool   $force Ignore the cache and ask GitHub now
      * @return array{
      *     current:string, latest:string, available:bool, notes:string,
-     *     published:string, url:string, download:string, checked:int,
-     *     error:string, releases:array, enabled:bool
+     *     published:string, url:string, download:string, digest:string,
+     *     checked:int, error:string, releases:array, enabled:bool
      * }
      */
     public static function status(Config $config, $force = false)
@@ -194,6 +194,8 @@ class Updater
             $steps[] = sprintf('Downloaded %s (%s KB).', basename($status['download']), number_format(filesize($archive) / 1024, 1));
 
             try {
+                $steps[] = self::verifyDigest($archive, (string) $status['digest']);
+
                 $prefix = self::validateArchive($archive);
                 $steps[] = 'Validated the archive contents.';
 
@@ -259,16 +261,36 @@ class Updater
                 continue;
             }
 
-            $download = '';
+            // A release may carry several archives. Prefer one named after
+            // the module over a generic "modules.zip", and keep the checksum
+            // GitHub publishes alongside it.
+            $candidates = [];
             foreach ((array) ($release['assets'] ?? []) as $asset) {
-                $url = (string) ($asset['browser_download_url'] ?? '');
-                if ($url !== '' && strtolower(substr($url, -4)) === '.zip' && self::hostAllowed($url)) {
-                    $download = $url;
-                    break;
+                if (!is_array($asset) || ($asset['state'] ?? '') !== 'uploaded') {
+                    continue;
                 }
+                $url = (string) ($asset['browser_download_url'] ?? '');
+                $name = strtolower((string) ($asset['name'] ?? ''));
+                if ($url === '' || substr($name, -4) !== '.zip' || !self::hostAllowed($url)) {
+                    continue;
+                }
+                $candidates[] = [
+                    'rank' => strpos($name, 'novastripe') !== false ? 0 : 1,
+                    'name' => $name,
+                    'url' => $url,
+                    'digest' => (string) ($asset['digest'] ?? ''),
+                ];
             }
+            usort($candidates, static function (array $a, array $b) {
+                return $a['rank'] <=> $b['rank'] ?: strcmp($a['name'], $b['name']);
+            });
+
+            $download = $candidates ? $candidates[0]['url'] : '';
+            $digest = $candidates ? $candidates[0]['digest'] : '';
             if ($download === '' && !empty($release['zipball_url']) && self::hostAllowed((string) $release['zipball_url'])) {
+                // GitHub's generated source archive has no published checksum.
                 $download = (string) $release['zipball_url'];
+                $digest = '';
             }
 
             $releases[] = [
@@ -278,6 +300,7 @@ class Updater
                 'published' => (string) ($release['published_at'] ?? ''),
                 'url' => (string) ($release['html_url'] ?? self::RELEASES_PAGE),
                 'download' => $download,
+                'digest' => $digest,
                 'prerelease' => !empty($release['prerelease']),
             ];
         }
@@ -328,6 +351,7 @@ class Updater
         $state['published'] = (string) $latest['published'];
         $state['url'] = (string) $latest['url'];
         $state['download'] = (string) $latest['download'];
+        $state['digest'] = (string) ($latest['digest'] ?? '');
         $state['available'] = version_compare($state['latest'], $state['current'], '>');
 
         return $state;
@@ -347,6 +371,7 @@ class Updater
             'published' => '',
             'url' => self::RELEASES_PAGE,
             'download' => '',
+            'digest' => '',
             'checked' => 0,
             'error' => '',
             'releases' => [],
@@ -491,6 +516,41 @@ class Updater
     }
 
     /**
+     * Compare the download against the checksum GitHub publishes for the
+     * asset. A release without one is still installable, because the transfer
+     * was authenticated by TLS to GitHub, but the step says so plainly.
+     *
+     * @param string $archive
+     * @param string $digest Format "sha256:<hex>"
+     * @return string Step description
+     * @throws \RuntimeException on a mismatch
+     */
+    private static function verifyDigest($archive, $digest)
+    {
+        if ($digest === '' || strpos($digest, ':') === false) {
+            return 'Archive checksum not published by GitHub; relied on the verified HTTPS transfer.';
+        }
+
+        [$algorithm, $expected] = explode(':', $digest, 2);
+        $algorithm = strtolower(trim($algorithm));
+        $expected = strtolower(trim($expected));
+
+        if (!in_array($algorithm, ['sha256', 'sha512'], true) || !preg_match('/^[a-f0-9]{64,128}$/', $expected)) {
+            return 'Archive checksum was in an unrecognised format and was not used.';
+        }
+
+        $actual = hash_file($algorithm, $archive);
+        if ($actual === false) {
+            throw new \RuntimeException('Could not checksum the downloaded archive.');
+        }
+        if (!hash_equals($expected, strtolower($actual))) {
+            throw new \RuntimeException('The downloaded archive failed its ' . $algorithm . ' checksum.');
+        }
+
+        return 'Verified the archive ' . $algorithm . ' checksum.';
+    }
+
+    /**
      * @param string $url
      * @return array cURL options shared by both transfers
      */
@@ -533,6 +593,9 @@ class Updater
             $prefix = null;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string) $zip->getNameIndex($i);
+                if (self::isCruft($name)) {
+                    continue;
+                }
                 if (substr($name, -strlen($anchor)) === $anchor) {
                     $prefix = substr($name, 0, strlen($name) - strlen($anchor));
                     break;
@@ -576,6 +639,9 @@ class Updater
         try {
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string) $zip->getNameIndex($i);
+                if (self::isCruft($name)) {
+                    continue;
+                }
                 if ($prefix !== '' && strpos($name, $prefix) !== 0) {
                     continue;
                 }
@@ -619,6 +685,26 @@ class Updater
         }
 
         return $written;
+    }
+
+    /**
+     * Archives built with the macOS Finder carry a parallel __MACOSX tree of
+     * AppleDouble files. They are never installable, and skipping them also
+     * removes any chance of one being mistaken for a real module file.
+     *
+     * @param string $name Archive entry name
+     * @return bool
+     */
+    private static function isCruft($name)
+    {
+        $name = str_replace('\\', '/', (string) $name);
+        if (strpos($name, '__MACOSX/') === 0 || strpos($name, '/__MACOSX/') !== false) {
+            return true;
+        }
+
+        $basename = basename($name);
+
+        return strpos($basename, '._') === 0 || $basename === '.DS_Store';
     }
 
     /**

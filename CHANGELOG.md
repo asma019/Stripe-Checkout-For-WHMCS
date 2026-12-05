@@ -4,6 +4,17 @@ All notable changes to NovaStripe Checkout for WHMCS.
 
 Maintained by [mehedims.com](https://mehedims.com) &middot; [hello@mehedims.com](mailto:hello@mehedims.com)
 
+## 3.0.2
+
+### Fixed
+
+- The updater now picks the release archive named after the module when a release carries more than one zip, instead of whichever was listed first.
+- Archive entries created by the macOS Finder (`__MACOSX`, AppleDouble `._` files, `.DS_Store`) are ignored when reading and installing an archive, so they can never be mistaken for module files.
+
+### Added
+
+- The updater verifies the downloaded archive against the SHA-256 checksum GitHub publishes for the asset, and says so in the install steps. A release without a published checksum still installs, relying on the verified HTTPS transfer, and the step states that.
+
 ## 3.0.1
 
 ### Added

@@ -4,7 +4,7 @@
     "name": "novastripe_checkout_admin",
     "license": "MIT",
     "category": "utilities",
-    "version": "3.0.1",
+    "version": "3.0.2",
     "description": {
         "name": "NovaStripe Checkout Admin",
         "tagline": "Health check, database setup and payment audit for the NovaStripe Checkout gateway.",
