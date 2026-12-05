@@ -81,6 +81,12 @@ class ExchangeRates
                     'WARNING: using cached rate, refresh failed: ' . $e->getMessage()
                 );
 
+                Logger::event($config, ModuleLog::WARNING, 'rate.stale_cache', sprintf('Using a cached %s/%s rate: the source could not be refreshed.', $from, $to), [
+                    'source' => $source,
+                    'cache_age_minutes' => (int) round($cacheAge / 60),
+                    'error' => $e->getMessage(),
+                ]);
+
                 return ['rate' => $cachedRate, 'source' => $source . ':stale-cache', 'age' => $cacheAge];
             }
 
@@ -99,6 +105,13 @@ class ExchangeRates
                     ['source' => $source, 'pair' => $from . '/' . $to, 'cached' => $cachedRate, 'fetched' => $freshRate],
                     sprintf('WARNING: rate moved %.2f%% (limit %.2f%%); keeping the cached rate.', $deviation, $tolerance)
                 );
+
+                Logger::event($config, ModuleLog::WARNING, 'rate.rejected', sprintf('Rejected a %s/%s rate that moved %.2f%%, keeping the cached rate.', $from, $to, $deviation), [
+                    'source' => $source,
+                    'cached' => $cachedRate,
+                    'fetched' => $freshRate,
+                    'limit_percent' => $tolerance,
+                ]);
 
                 return ['rate' => $cachedRate, 'source' => $source . ':bounded', 'age' => $cacheAge];
             }

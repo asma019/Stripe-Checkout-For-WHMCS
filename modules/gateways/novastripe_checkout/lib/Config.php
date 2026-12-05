@@ -17,7 +17,7 @@ namespace NovaStripeCheckout;
 class Config
 {
     const MODULE_NAME = 'novastripe_checkout';
-    const VERSION = '3.0.0';
+    const VERSION = '3.0.1';
 
     /** Exchange-rate sources the module accepts (also the dropdown options). */
     const EXCHANGE_SOURCES = [
@@ -92,8 +92,15 @@ class Config
      *
      * @return self
      */
+    /** @var self|null Settings already loaded this request */
+    private static $loaded;
+
     public static function load()
     {
+        if (self::$loaded !== null) {
+            return self::$loaded;
+        }
+
         // The addon area and hook context do not always have the gateway
         // helpers loaded. Without this, every setting would silently read as
         // empty and the health check would report a working gateway as
@@ -109,7 +116,13 @@ class Config
             ? (array) getGatewayVariables(self::MODULE_NAME)
             : [];
 
-        return new self($params);
+        return self::$loaded = new self($params);
+    }
+
+    /** Forget the memoised settings, after they have been changed. */
+    public static function flush()
+    {
+        self::$loaded = null;
     }
 
     /** @return bool Whether the gateway is activated in WHMCS */
@@ -353,6 +366,62 @@ class Config
         $text = trim(substr(trim($text), 0, 22));
 
         return strlen($text) >= 5 && preg_match('/[A-Za-z]/', $text) ? $text : '';
+    }
+
+    /**
+     * Lowest severity written to the module's own activity log.
+     *
+     * @return string debug|info|warning|error
+     */
+    public function logThreshold()
+    {
+        $level = strtolower(trim((string) ($this->params['LogLevel'] ?? 'info')));
+
+        return in_array($level, ['debug', 'info', 'warning', 'error'], true) ? $level : 'info';
+    }
+
+    /**
+     * How many log entries to keep. Older entries are deleted automatically
+     * once this is exceeded, so the table can never grow without bound.
+     *
+     * @return int
+     */
+    public function logRetention()
+    {
+        $retention = (int) ($this->params['LogRetention'] ?? 500);
+
+        return max(50, min(10000, $retention));
+    }
+
+    /** @return bool Whether to check GitHub for new releases */
+    public function updateCheckEnabled()
+    {
+        return !isset($this->params['UpdateCheck']) || !empty($this->params['UpdateCheck']);
+    }
+
+    /** @return int Hours a release check result is reused (1 to 168) */
+    public function updateCheckHours()
+    {
+        $hours = (int) ($this->params['UpdateCheckHours'] ?? 12);
+
+        return max(1, min(168, $hours));
+    }
+
+    /**
+     * Whether an administrator may install an update from the admin area.
+     * Off by default: it overwrites live payment code, so it is opt-in.
+     *
+     * @return bool
+     */
+    public function allowOneClickUpdate()
+    {
+        return !empty($this->params['AllowOneClickUpdate']);
+    }
+
+    /** @return bool Whether pre-release versions count as available updates */
+    public function includePrereleases()
+    {
+        return !empty($this->params['IncludePrereleases']);
     }
 
     /** @return float Fixed fee deducted from refunds, in invoice currency */

@@ -52,6 +52,22 @@ class Logger
     }
 
     /**
+     * NovaStripe's own activity log, shown on the Logs tab of the admin
+     * addon. Use this for anything an operator would want as a timeline;
+     * it is retention-limited and secrets are stripped before storage.
+     *
+     * @param Config $config
+     * @param string $level   ModuleLog::DEBUG|INFO|WARNING|ERROR
+     * @param string $event   Short label, e.g. "payment.credited"
+     * @param string $message Human readable summary
+     * @param array  $context Extra detail shown alongside the entry
+     */
+    public static function event(Config $config, $level, $event, $message, array $context = [])
+    {
+        ModuleLog::write($config, $level, $event, $message, $context);
+    }
+
+    /**
      * Gateway transaction log (Billing > Gateway Log).
      *
      * @param Config $config

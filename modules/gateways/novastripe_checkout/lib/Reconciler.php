@@ -89,8 +89,28 @@ class Reconciler
             }
         }
 
+        Meta::touch(Meta::LAST_RECONCILE);
+
         if ($report['credited'] > 0 || $report['errors']) {
             Logger::module($this->config, 'Reconciliation', ['mode' => $this->config->mode(), 'limit' => $limit], $report);
+            Logger::event(
+                $this->config,
+                $report['errors'] ? ModuleLog::WARNING : ModuleLog::INFO,
+                'reconcile.run',
+                sprintf(
+                    'Reconciliation checked %d payment(s): %d credited, %d pending, %d expired.',
+                    $report['checked'],
+                    $report['credited'],
+                    $report['pending'],
+                    $report['expired']
+                ),
+                [
+                    'invoices_credited' => implode(', ', $report['invoices']),
+                    'errors' => implode(' | ', array_slice($report['errors'], 0, 5)),
+                ]
+            );
+        } elseif ($report['checked'] > 0) {
+            Logger::event($this->config, ModuleLog::DEBUG, 'reconcile.run', sprintf('Reconciliation checked %d payment(s), nothing to credit.', $report['checked']));
         }
 
         return $report;

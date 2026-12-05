@@ -17,7 +17,9 @@ Built and maintained by [mehedims.com](https://mehedims.com) &middot; [hello@meh
 - [Installation](#installation)
 - [Stripe webhook setup](#stripe-webhook-setup)
 - [Settings reference](#settings-reference)
-- [Admin area: health check and database](#admin-area-health-check-and-database)
+- [Admin area: health check, logs and database](#admin-area-health-check-logs-and-database)
+- [Activity log](#activity-log)
+- [Updates](#updates)
 - [Testing in sandbox mode](#testing-in-sandbox-mode)
 - [Going live](#going-live)
 - [How a payment is credited](#how-a-payment-is-credited)
@@ -62,6 +64,20 @@ Built and maintained by [mehedims.com](https://mehedims.com) &middot; [hello@meh
 
 - The gateway settings page reports when its tables are out of sync, an admin banner warns while they are, and payments stay disabled until the problem is fixed.
 - Repair only adds missing tables and columns. It never deletes or rewrites payment data, so it is safe to re-run.
+
+**Activity log**
+
+- The module keeps its own readable timeline of what the gateway did and why, separate from the WHMCS gateway and module logs.
+- Filter by severity, event or invoice, and click straight through to the invoice.
+- You choose how many entries to keep, from 100 to 10,000, with 500 as the default. Anything older is deleted automatically, so the table can never grow without bound.
+- You choose the detail level: errors only, warnings and errors, normal activity, or everything.
+- Stripe keys are stripped from entries before they are stored, so the log is safe to read and to paste into a bug report.
+
+**Updates**
+
+- Checks the project's GitHub releases and shows a notice on the admin home page, in the gateway settings, on the addon tabs, and in the health check.
+- Lists recent releases with their notes, and marks which one you are running.
+- Optional one-click install, off by default, with archive verification, a backup, and automatic rollback if anything fails.
 
 **Payment audit trail**
 
@@ -227,6 +243,22 @@ Keys are stored encrypted by WHMCS and are redacted from every log entry.
 | **Pre-fill Customer Email** | Pre-fills Checkout with the client's email address. |
 | **Statement Descriptor** | Optional override of your account default, for example `Invoice #{invoice}`. 5 to 22 ASCII characters including at least one letter. Newer Stripe accounts reject this for card payments, so test with a test card before relying on it. |
 
+### Logging
+
+| Setting | Description |
+| --- | --- |
+| **Activity Log Detail** | What the module records: errors only, warnings and errors, normal activity (recommended), or everything including ignored events. |
+| **Activity Log Entries To Keep** | 100 to 10,000, default 500. Once exceeded, the oldest entries are deleted automatically. |
+
+### Updates
+
+| Setting | Description |
+| --- | --- |
+| **Check For Updates** | Check GitHub releases and show a notice when a newer version is published. On by default. |
+| **Update Check Interval** | How long a check result is reused: hourly to weekly, default every 12 hours. |
+| **Allow One-Click Update** | Lets an administrator install a release from the addon page. **Off by default**, because it overwrites live payment files. Read [Updates](#updates) before enabling it. |
+| **Offer Pre-releases** | Treat pre-release versions as available updates. Leave off on a production billing system. |
+
 ### Refunds
 
 | Setting | Description |
@@ -236,13 +268,13 @@ Keys are stored encrypted by WHMCS and are redacted from every log entry.
 
 ---
 
-## Admin area: health check and database
+## Admin area: health check, logs and database
 
-Open **Addons → NovaStripe Checkout**.
+Open **Addons → NovaStripe Checkout**. It has four tabs: **Health Check**, **Payments**, **Logs** and **Updates**.
 
 ### Health Check tab
 
-Each row is a pass, a warning, or a failure, grouped into Environment, Database, Configuration, Endpoints, Stripe API, Exchange rates, and Payments. A warning is informational, such as sandbox mode being on. A failure means payments will not work correctly and is worth fixing before you take money.
+Each row is a pass, a warning, or a failure, grouped into Environment, Database, Configuration, Endpoints, Stripe API, Exchange rates, Payments, Logging, and Updates. A warning is informational, such as sandbox mode being on. A failure means payments will not work correctly and is worth fixing before you take money.
 
 Two actions are available:
 
@@ -256,6 +288,64 @@ The most recent payment records: invoice, mode, state, invoice amount, amount ch
 ### Database out of sync
 
 If the tables are missing or incomplete you will see it in three places: the gateway settings page, a banner on the admin home page, and the health check. Payments stay disabled until you run **Create / Repair Database**.
+
+The module owns four tables, all prefixed `mod_novastripe_checkout_`: `payments`, `rates`, `log` and `meta`. It never alters a WHMCS table.
+
+---
+
+## Activity log
+
+The **Logs** tab is the module's own timeline. It answers "what happened to this payment, and why", which neither the WHMCS gateway log nor the module log does on its own.
+
+Recorded events include:
+
+| Event | Meaning |
+| --- | --- |
+| `payment.started` | Checkout was opened, with the amount, currency, rate and rate source |
+| `payment.credited` | The invoice was marked paid, and by which path |
+| `payment.expired` | Checkout expired before the customer paid |
+| `payment.failed` | A delayed payment failed at Stripe |
+| `payment.mode_mismatch` | An event from the other Stripe mode was discarded |
+| `payment.unknown_session` | A payment with no matching record was refused |
+| `payment.amount_mismatch` | A payment whose amount did not match the record was refused |
+| `payment.credit_failed` | Crediting failed and will be retried |
+| `webhook.bad_signature` | A webhook signature matched no configured secret, usually a wrong signing secret |
+| `webhook.ignored` | A Checkout Session from another integration was ignored |
+| `refund.created`, `refund.notice`, `refund.failed` | Refund activity |
+| `rate.stale_cache`, `rate.rejected` | The exchange rate source was unreachable, or returned an implausible rate |
+| `reconcile.run` | A reconciliation pass and what it credited |
+| `update.available`, `update.applied`, `update.failed` | Update activity |
+
+Filter by severity (a level means "this and worse"), by event, or by invoice ID.
+
+**Retention.** Set **Activity Log Entries To Keep** in the gateway settings; the default is 500. Pruning is automatic: it runs on a fraction of writes and again on every cron run, deleting by row id, so the table stays at the limit without a counting query on every write. **Trim To Retention Limit** forces it now, and **Clear All Logs** empties the table.
+
+**Secrets.** Keys are removed before an entry is stored, including a key quoted back inside a Stripe error message.
+
+---
+
+## Updates
+
+The module checks [GitHub Releases](https://github.com/asma019/Stripe-Checkout-For-WHMCS/releases) on the interval you choose and surfaces a new version in four places: the admin home page, the gateway settings page, the addon tabs, and the health check. The check is cached and refreshed by the WHMCS cron, so no admin page ever waits on GitHub.
+
+The **Updates** tab shows the installed version, the latest release, and a changelog of recent releases with the installed one marked.
+
+### Installing an update
+
+**By hand, which is the default.** Download the release and upload its `modules/` directory over your existing one, then open the addon page and run **Verify / Repair Database** followed by the health check.
+
+**One click.** Turn on **Allow One-Click Update** in the gateway settings, then use the install button on the Updates tab.
+
+It is off by default on purpose: it overwrites live payment code. When you use it, the module:
+
+- refuses unless an administrator posts the request with the WHMCS admin token,
+- refuses unless the archive URL belongs to this project's GitHub repository, over HTTPS, including after redirects,
+- refuses an archive that does not contain this module's files,
+- writes only the module's own files and rejects any archive entry that points outside them,
+- backs up the current files to `modules/addons/novastripe_checkout_admin/backups/<timestamp>/` first, and restores them if any step fails,
+- repairs the database afterwards and logs every step.
+
+Do not run it while customers are paying, and take your own backup of a production system first. If your module directories are not writable, which is a reasonable hardening choice, the health check says so and you should update by hand.
 
 ---
 
@@ -338,7 +428,11 @@ For full control, set a **Fixed Exchange Rate** and review it on your own schedu
 
 **Stripe reports "Invalid signature"**
 
-The signing secret does not match the endpoint, or you pasted the live secret into the sandbox field. Copy it again from the endpoint you actually created.
+The signing secret does not match the endpoint, or you pasted the live secret into the sandbox field. Copy it again from the endpoint you actually created. The Logs tab records this as `webhook.bad_signature`.
+
+**The update check says the rate limit was reached**
+
+GitHub limits unauthenticated requests per IP address. The module caches results and retries on its own, so this clears itself. Increase **Update Check Interval** if you see it often.
 
 **Stripe reports 503 "Module Not Activated"**
 
@@ -354,6 +448,7 @@ The invoice page was rendered before the keys or the mode changed. Reload the in
 
 **Where to look**
 
+- **Addons → NovaStripe Checkout → Logs** — the module's own timeline, which is usually the fastest answer.
 - **Billing → Gateway Log** — crediting, rejected events, failed and pending refunds.
 - **Configuration → System Logs → Module Log**, with debug logging enabled — a summary of every Stripe API call, with all configured keys redacted.
 - **Addons → NovaStripe Checkout** — health check and payment audit trail.
@@ -369,6 +464,8 @@ The invoice page was rendered before the keys or the mode changed. Reload the in
 - The payment amount is always re-read from WHMCS, never accepted from the browser.
 - Customer-facing errors are deliberately generic; the detail goes to the WHMCS logs.
 - Admin actions require the WHMCS admin CSRF token, and addon access is restricted by WHMCS administrator roles.
+- Stripe keys are stripped from the activity log before entries are stored.
+- One-click updates are off by default. When enabled, archives are accepted only from this project's GitHub repository over HTTPS, are checked for the expected contents, may write only the module's own files, and are rolled back on failure.
 
 ---
 
@@ -380,6 +477,8 @@ The invoice page was rendered before the keys or the mode changed. Reload the in
 - **Statement descriptors** are rejected for card payments on newer Stripe accounts. Test with a test card before relying on the setting.
 - **Payment methods** shown on Checkout come from your Stripe Dashboard settings unless you restrict them in the gateway settings.
 - **Subscriptions** are not used. Each payment is a one-time Checkout Session against a WHMCS invoice.
+- **One-click updates** need the module directories to be writable and the PHP zip extension. On a hardened server, update by hand instead.
+- **The activity log is capped** by your retention setting. It is an operational timeline, not a permanent audit record; the Payments tab keeps one row per payment indefinitely.
 
 ---
 

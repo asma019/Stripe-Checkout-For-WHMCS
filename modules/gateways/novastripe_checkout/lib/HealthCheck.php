@@ -50,6 +50,11 @@ class HealthCheck
         }
 
         $this->checkPaymentActivity();
+        $this->checkLogging();
+
+        if ($includeApiCalls) {
+            $this->checkUpdates();
+        }
 
         $summary = [self::OK => 0, self::WARN => 0, self::FAIL => 0];
         foreach ($this->checks as $check) {
@@ -97,6 +102,13 @@ class HealthCheck
         } catch (\Throwable $e) {
             $this->add($group, 'Stripe PHP SDK', self::FAIL, $e->getMessage());
         }
+
+        $this->add(
+            $group,
+            'Zip extension',
+            class_exists('\\ZipArchive') ? self::OK : self::WARN,
+            class_exists('\\ZipArchive') ? 'Available, so one-click updates can be installed.' : 'Missing. Updates must be installed by uploading files.'
+        );
 
         $this->add($group, 'Module version', self::OK, 'NovaStripe Checkout ' . Config::VERSION . ' by mehedims.com.');
     }
@@ -325,6 +337,93 @@ class HealthCheck
         );
     }
 
+    private function checkLogging()
+    {
+        $group = 'Logging';
+        $retention = $this->config->logRetention();
+        $total = ModuleLog::total();
+
+        $this->add(
+            $group,
+            'Activity log',
+            self::OK,
+            sprintf(
+                '%d of a maximum %d entries kept, recording %s and above. Older entries are deleted automatically.',
+                $total,
+                $retention,
+                $this->config->logThreshold()
+            )
+        );
+
+        $counts = ModuleLog::levelCounts();
+        $errors = (int) ($counts[ModuleLog::ERROR] ?? 0);
+        $warnings = (int) ($counts[ModuleLog::WARNING] ?? 0);
+        $this->add(
+            $group,
+            'Recent problems',
+            $errors > 0 ? self::WARN : self::OK,
+            $errors > 0
+                ? sprintf('%d error(s) and %d warning(s) in the retained log. Review the Logs tab.', $errors, $warnings)
+                : sprintf('No errors in the retained log (%d warning(s)).', $warnings)
+        );
+
+        $lastReconcile = Meta::timestamp(Meta::LAST_RECONCILE);
+        if (!$this->config->autoReconcile()) {
+            $this->add($group, 'Last reconciliation', self::OK, 'Automatic reconciliation is off, so no scheduled run is expected.');
+        } elseif ($lastReconcile === 0) {
+            $this->add($group, 'Last reconciliation', self::WARN, 'Has never run. Confirm the WHMCS cron is working and the addon is active.');
+        } else {
+            $age = time() - $lastReconcile;
+            $this->add(
+                $group,
+                'Last reconciliation',
+                $age > 172800 ? self::WARN : self::OK,
+                'Ran ' . $this->humanAge($age) . ' ago.'
+            );
+        }
+    }
+
+    private function checkUpdates()
+    {
+        $group = 'Updates';
+
+        if (!$this->config->updateCheckEnabled()) {
+            $this->add($group, 'Release check', self::WARN, 'Disabled. You will not be told when a new version is published.');
+
+            return;
+        }
+
+        $status = Updater::status($this->config, false);
+
+        if ($status['error'] !== '' && $status['latest'] === '') {
+            $this->add($group, 'Release check', self::WARN, $status['error']);
+
+            return;
+        }
+
+        $this->add(
+            $group,
+            'Installed version',
+            $status['available'] ? self::WARN : self::OK,
+            $status['available']
+                ? sprintf('Running %s. Version %s is available.', $status['current'], $status['latest'])
+                : sprintf('Running %s, which is the latest release.', $status['current'])
+        );
+
+        if ($status['error'] !== '') {
+            $this->add($group, 'Release check', self::WARN, $status['error']);
+        }
+
+        $this->add(
+            $group,
+            'One-click update',
+            self::OK,
+            $this->config->allowOneClickUpdate()
+                ? 'Enabled. An administrator can install updates from the Updates tab.'
+                : 'Disabled, which is the default. Updates are installed by uploading files yourself.'
+        );
+    }
+
     /**
      * @param int $seconds
      * @return string
@@ -337,8 +436,11 @@ class HealthCheck
         if ($seconds < 7200) {
             return (int) round($seconds / 60) . ' minutes';
         }
+        if ($seconds < 172800) {
+            return (int) round($seconds / 3600) . ' hours';
+        }
 
-        return (int) round($seconds / 3600) . ' hours';
+        return (int) round($seconds / 86400) . ' days';
     }
 
     /**

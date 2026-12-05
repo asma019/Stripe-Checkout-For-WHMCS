@@ -93,8 +93,13 @@ class WebhookController
         }
 
         if ($event === null) {
-            // Unsigned or foreign payload: never logged as a transaction to
-            // keep the gateway log free of unauthenticated noise.
+            // Unsigned or foreign payload. It is not written to the WHMCS
+            // gateway log, which is for real transactions, but an operator
+            // still needs to see it when a signing secret is wrong.
+            Logger::event($this->config, ModuleLog::WARNING, 'webhook.bad_signature', 'Rejected a webhook whose signature did not match any configured secret.', [
+                'error' => $lastError,
+                'secrets_tried' => count($secrets),
+            ]);
             $this->respond(400, 'Invalid signature');
 
             return;
@@ -129,6 +134,9 @@ class WebhookController
 
             case 'checkout.session.async_payment_failed':
                 $this->logEvent($event, $object, 'Payment Failed');
+                Logger::event($this->config, ModuleLog::WARNING, 'payment.failed', 'A delayed payment failed at Stripe.', [
+                    'session_id' => StripeData::value($object, 'id'),
+                ]);
                 $this->markFailed($object, 'The delayed payment failed at Stripe.');
                 $this->respond(200, 'Failure recorded');
                 break;
@@ -193,6 +201,11 @@ class WebhookController
         }
 
         $this->logEvent($event, $object, 'Refund Notice');
+        Logger::event($this->config, ModuleLog::INFO, 'refund.notice', sprintf('Stripe reported a refund as %s.', $status !== '' ? $status : 'updated'), [
+            'refund_id' => $refundId,
+            'payment_intent' => $paymentIntent,
+            'status' => $status,
+        ]);
         $this->respond(200, 'Refund recorded');
     }
 

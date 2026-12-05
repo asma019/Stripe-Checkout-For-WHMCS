@@ -56,10 +56,13 @@ class Invoice
 
         // WHMCS derives an invoice balance the same way: the invoice total,
         // less any credit applied, less the net of recorded transactions.
-        $paid = (float) Capsule::table('tblaccounts')->where('invoiceid', $invoiceId)->sum('amountin')
-            - (float) Capsule::table('tblaccounts')->where('invoiceid', $invoiceId)->sum('amountout');
-        $balance = (float) $invoice->total - (float) $invoice->credit - $paid;
-        $balance = round($balance, 2);
+        // Both sums come from one aggregate so this stays a single query.
+        $totals = Capsule::table('tblaccounts')
+            ->where('invoiceid', $invoiceId)
+            ->selectRaw('COALESCE(SUM(amountin), 0) AS paid_in, COALESCE(SUM(amountout), 0) AS paid_out')
+            ->first();
+        $paid = (float) ($totals->paid_in ?? 0) - (float) ($totals->paid_out ?? 0);
+        $balance = round((float) $invoice->total - (float) $invoice->credit - $paid, 2);
 
         $currency = strtoupper((string) Capsule::table('tblcurrencies')
             ->where('id', (int) $invoice->currency)

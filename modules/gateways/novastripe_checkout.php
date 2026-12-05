@@ -33,6 +33,7 @@ use NovaStripeCheckout\GatewayException;
 use NovaStripeCheckout\Lang;
 use NovaStripeCheckout\PaymentStore;
 use NovaStripeCheckout\StripeGateway;
+use NovaStripeCheckout\Updater;
 use NovaStripeCheckout\View;
 
 if (!defined('WHMCS')) {
@@ -124,6 +125,14 @@ function novastripe_checkout_config()
         ? 'In sync. ' . $storage['message']
         : 'NOT IN SYNC. ' . $storage['message'] . ' Open Addons, NovaStripe Checkout, and use Create / Repair Database.';
 
+    $config = new Config($params);
+    $update = Updater::notice($config);
+    $updateValue = $update['available']
+        ? 'Version ' . $update['latest'] . ' is available. You are running ' . $update['current']
+            . '. Open Addons, NovaStripe Checkout, Updates to see what changed and install it.'
+        : 'Running ' . $update['current'] . '.'
+            . ($update['latest'] !== '' ? ' This is the latest release.' : ' Release check unavailable right now.');
+
     return [
         'FriendlyName' => [
             'Type' => 'System',
@@ -137,7 +146,12 @@ function novastripe_checkout_config()
         'healthCheckLink' => [
             'FriendlyName' => 'Health Check',
             'Type' => 'System',
-            'Value' => 'Addons, NovaStripe Checkout: connectivity, webhook, database and payment diagnostics.',
+            'Value' => 'Addons, NovaStripe Checkout: connectivity, webhook, database, logs and payment diagnostics.',
+        ],
+        'updateStatus' => [
+            'FriendlyName' => 'Version',
+            'Type' => 'System',
+            'Value' => $updateValue,
         ],
 
         'TestMode' => [
@@ -277,6 +291,58 @@ function novastripe_checkout_config()
             'FriendlyName' => 'Pre-fill Customer Email',
             'Type' => 'yesno',
             'Default' => 'on',
+        ],
+
+        'LogLevel' => [
+            'FriendlyName' => 'Activity Log Detail',
+            'Type' => 'dropdown',
+            'Options' => [
+                'error' => 'Errors only',
+                'warning' => 'Warnings and errors',
+                'info' => 'Normal activity (recommended)',
+                'debug' => 'Everything, including ignored events',
+            ],
+            'Default' => 'info',
+            'Description' => 'What the module records in its own log, shown on the Logs tab of the addon.',
+        ],
+        'LogRetention' => [
+            'FriendlyName' => 'Activity Log Entries To Keep',
+            'Type' => 'dropdown',
+            'Options' => [
+                '100' => '100',
+                '250' => '250',
+                '500' => '500 (recommended)',
+                '1000' => '1,000',
+                '2500' => '2,500',
+                '5000' => '5,000',
+                '10000' => '10,000',
+            ],
+            'Default' => '500',
+            'Description' => 'Older entries are deleted automatically once this many are stored, so the log never grows without bound.',
+        ],
+
+        'UpdateCheck' => [
+            'FriendlyName' => 'Check For Updates',
+            'Type' => 'yesno',
+            'Default' => 'on',
+            'Description' => 'Check the project GitHub releases and show a notice in the admin area when a newer version is published.',
+        ],
+        'UpdateCheckHours' => [
+            'FriendlyName' => 'Update Check Interval',
+            'Type' => 'dropdown',
+            'Options' => ['1' => 'Hourly', '6' => 'Every 6 hours', '12' => 'Every 12 hours', '24' => 'Daily', '168' => 'Weekly'],
+            'Default' => '12',
+            'Description' => 'How long a release check result is reused before asking GitHub again.',
+        ],
+        'AllowOneClickUpdate' => [
+            'FriendlyName' => 'Allow One-Click Update',
+            'Type' => 'yesno',
+            'Description' => 'Lets an administrator install an update from the addon page. This overwrites live payment files, so it is off by default. The module backs up the current files first and restores them if anything fails.',
+        ],
+        'IncludePrereleases' => [
+            'FriendlyName' => 'Offer Pre-releases',
+            'Type' => 'yesno',
+            'Description' => 'Treat pre-release versions as available updates. Leave off on a production billing system.',
         ],
 
         'StatementDescriptor' => [

@@ -124,6 +124,21 @@ class StripeGateway
             );
         }
 
+        Logger::event($this->config, ModuleLog::INFO, 'payment.started', sprintf(
+            'Checkout opened for invoice %d: %s %s as %s %s.',
+            $invoiceId,
+            $invoiceAmount,
+            strtoupper((string) $invoiceCurrency),
+            $minorAmount,
+            $stripeCurrency
+        ), [
+            'invoice_id' => $invoiceId,
+            'payment_id' => $payment['id'],
+            'session_id' => (string) $session->id,
+            'rate' => $conversion['rate'],
+            'rate_source' => $conversion['source'],
+        ]);
+
         return ['action' => 'redirect', 'url' => (string) $session->url];
     }
 
@@ -290,6 +305,19 @@ class StripeGateway
             });
 
             PaymentStore::recordRefund($transactionId, (string) $refund->id, (string) $refund->status);
+            Logger::event(
+                $this->config,
+                $refund->status === 'succeeded' ? ModuleLog::INFO : ModuleLog::WARNING,
+                'refund.created',
+                sprintf('Refund of %d %s is %s.', $minorAmount, strtoupper((string) $refund->currency), (string) $refund->status),
+                [
+                    'invoice_id' => (int) ($params['invoiceid'] ?? 0),
+                    'refund_id' => (string) $refund->id,
+                    'payment_intent' => $transactionId,
+                    'requested' => (string) ($params['amount'] ?? ''),
+                    'fees_withheld' => $calculator->fees(),
+                ]
+            );
 
             if ($refund->status === 'failed' || $refund->status === 'canceled') {
                 return [
@@ -318,6 +346,12 @@ class StripeGateway
                 'fees' => $calculator->fees(),
             ];
         } catch (\Throwable $e) {
+            Logger::event($this->config, ModuleLog::ERROR, 'refund.failed', 'Refund failed: ' . $e->getMessage(), [
+                'invoice_id' => (int) ($params['invoiceid'] ?? 0),
+                'payment_intent' => $transactionId,
+                'requested' => (string) ($params['amount'] ?? ''),
+            ]);
+
             return [
                 'status' => 'error',
                 'rawdata' => $e->getMessage(),

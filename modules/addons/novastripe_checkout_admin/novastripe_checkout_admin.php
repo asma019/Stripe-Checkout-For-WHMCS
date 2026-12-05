@@ -2,11 +2,12 @@
 /**
  * NovaStripe Checkout Admin
  *
- * WHMCS admin addon providing the health check, the database create/repair
- * action and payment visibility for the NovaStripe Checkout gateway.
+ * WHMCS admin addon for the NovaStripe Checkout gateway: health check,
+ * database create/repair, payment audit, activity log, and updates.
  *
  * Access is controlled by WHMCS administrator roles under
- * Setup, Addon Modules, so only the roles you choose can see it.
+ * Setup, Addon Modules, so only the roles you choose can see it. Every
+ * action is a POST carrying the WHMCS admin CSRF token.
  *
  * @see https://developers.whmcs.com/addon-modules/
  *
@@ -19,8 +20,11 @@
 use NovaStripeCheckout\Autoloader;
 use NovaStripeCheckout\Config;
 use NovaStripeCheckout\HealthCheck;
+use NovaStripeCheckout\ModuleLog;
 use NovaStripeCheckout\PaymentStore;
 use NovaStripeCheckout\Reconciler;
+use NovaStripeCheckout\Updater;
+use NovaStripeCheckout\WebhookController;
 
 if (!defined('WHMCS')) {
     die('This file cannot be accessed directly');
@@ -35,8 +39,8 @@ function novastripe_checkout_admin_config()
         // Named distinctly from the gateway so the two are never confused in
         // the admin module lists.
         'name' => 'NovaStripe Checkout Admin',
-        'description' => 'Health check, database setup and payment audit for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
-        'version' => '3.0.0',
+        'description' => 'Health check, database setup, activity log, payment audit and updates for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
+        'version' => '3.0.1',
         'author' => '<a href="https://mehedims.com" target="_blank" rel="noopener">mehedims.com</a>',
         'language' => 'english',
         'fields' => [],
@@ -77,7 +81,7 @@ function novastripe_checkout_admin_deactivate()
 {
     // Payment audit records are financial history, so they are kept. Removing
     // them is a deliberate database operation, never a side effect.
-    return ['status' => 'success', 'description' => 'NovaStripe payment audit records were kept.'];
+    return ['status' => 'success', 'description' => 'NovaStripe payment records and logs were kept.'];
 }
 
 /**
@@ -116,26 +120,49 @@ function novastripe_checkout_admin_output($vars)
 
     $moduleLink = (string) ($vars['modulelink'] ?? 'addonmodules.php?module=novastripe_checkout_admin');
     $config = Config::load();
-    $notices = novastripe_checkout_admin_handlePost($config);
+    $notices = novastripe_checkout_admin_handlePost($config, $moduleLink);
 
-    $tab = in_array($_GET['nsctab'] ?? 'health', ['health', 'payments'], true) ? $_GET['nsctab'] : 'health';
+    // Settings may have changed during an action, so read them again.
+    Config::flush();
+    $config = Config::load();
+
+    $tabs = ['health' => 'Health Check', 'payments' => 'Payments', 'logs' => 'Logs', 'updates' => 'Updates'];
+    $tab = isset($_GET['nsctab']) && isset($tabs[$_GET['nsctab']]) ? (string) $_GET['nsctab'] : 'health';
 
     echo '<!-- NovaStripe Checkout for WHMCS by mehedims.com -->';
     foreach ($notices as $notice) {
         echo $notice;
     }
 
+    $update = Updater::notice($config);
+    if ($update['available'] && $tab !== 'updates') {
+        echo '<div class="infobox"><strong>Version ' . novastripe_checkout_admin_e($update['latest'])
+            . ' is available.</strong> You are running ' . novastripe_checkout_admin_e($update['current'])
+            . '. <a href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=updates') . '">See what changed</a>.</div>';
+    }
+
     echo '<ul class="nav nav-tabs" style="margin-bottom:15px">';
-    foreach (['health' => 'Health Check', 'payments' => 'Payments'] as $key => $label) {
+    foreach ($tabs as $key => $label) {
+        if ($key === 'updates' && $update['available']) {
+            $label .= ' <span class="label label-info">1</span>';
+        }
         $active = $tab === $key ? ' class="active"' : '';
         echo '<li' . $active . '><a href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=' . $key) . '">' . $label . '</a></li>';
     }
     echo '</ul>';
 
-    if ($tab === 'payments') {
-        novastripe_checkout_admin_renderPayments();
-    } else {
-        novastripe_checkout_admin_renderHealth($config, $moduleLink);
+    switch ($tab) {
+        case 'payments':
+            novastripe_checkout_admin_renderPayments();
+            break;
+        case 'logs':
+            novastripe_checkout_admin_renderLogs($config, $moduleLink);
+            break;
+        case 'updates':
+            novastripe_checkout_admin_renderUpdates($config, $moduleLink);
+            break;
+        default:
+            novastripe_checkout_admin_renderHealth($config, $moduleLink);
     }
 
     echo '<p style="margin-top:20px;color:#777">NovaStripe Checkout ' . Config::VERSION
@@ -145,13 +172,14 @@ function novastripe_checkout_admin_output($vars)
 }
 
 /**
- * Handle the admin actions. Every action is a POST carrying the WHMCS admin
- * CSRF token, so a link alone can never trigger one.
+ * Handle the admin actions. Every action requires the WHMCS admin CSRF token,
+ * so a crafted link alone can never trigger one.
  *
  * @param Config $config
+ * @param string $moduleLink
  * @return string[] HTML notices
  */
-function novastripe_checkout_admin_handlePost(Config $config)
+function novastripe_checkout_admin_handlePost(Config $config, $moduleLink)
 {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
         return [];
@@ -172,29 +200,67 @@ function novastripe_checkout_admin_handlePost(Config $config)
     }
 
     try {
-        if ($action === 'repair_database') {
-            $applied = PaymentStore::ensureSchema();
+        switch ($action) {
+            case 'repair_database':
+                $applied = PaymentStore::ensureSchema();
 
-            return ['<div class="infobox">' . ($applied
-                ? 'Database updated: ' . novastripe_checkout_admin_e(implode('; ', $applied)) . '.'
-                : 'Database was already in sync.') . '</div>'];
-        }
+                return ['<div class="infobox">' . ($applied
+                    ? 'Database updated: ' . novastripe_checkout_admin_e(implode('; ', $applied)) . '.'
+                    : 'Database was already in sync.') . '</div>'];
 
-        if ($action === 'reconcile') {
-            $report = (new Reconciler($config))->run(100);
-            $summary = sprintf(
-                'Checked %d payment(s): %d credited, %d still pending, %d expired.',
-                $report['checked'],
-                $report['credited'],
-                $report['pending'],
-                $report['expired']
-            );
-            $notices = ['<div class="infobox">' . novastripe_checkout_admin_e($summary) . '</div>'];
-            if ($report['errors']) {
-                $notices[] = '<div class="errorbox">' . novastripe_checkout_admin_e(implode(' | ', array_slice($report['errors'], 0, 10))) . '</div>';
-            }
+            case 'reconcile':
+                $report = (new Reconciler($config))->run(100);
+                $notices = ['<div class="infobox">' . novastripe_checkout_admin_e(sprintf(
+                    'Checked %d payment(s): %d credited, %d still pending, %d expired.',
+                    $report['checked'],
+                    $report['credited'],
+                    $report['pending'],
+                    $report['expired']
+                )) . '</div>'];
+                if ($report['errors']) {
+                    $notices[] = '<div class="errorbox">' . novastripe_checkout_admin_e(implode(' | ', array_slice($report['errors'], 0, 10))) . '</div>';
+                }
 
-            return $notices;
+                return $notices;
+
+            case 'clear_logs':
+                $removed = ModuleLog::clear();
+
+                return ['<div class="infobox">Removed ' . (int) $removed . ' log entr' . ($removed === 1 ? 'y' : 'ies') . '.</div>'];
+
+            case 'prune_logs':
+                $removed = ModuleLog::prune($config);
+
+                return ['<div class="infobox">' . ($removed > 0
+                    ? 'Trimmed ' . (int) $removed . ' entr' . ($removed === 1 ? 'y' : 'ies') . ' beyond the retention limit.'
+                    : 'Nothing to trim: the log is within its retention limit.') . '</div>'];
+
+            case 'check_updates':
+                $status = Updater::status($config, true);
+                if ($status['error'] !== '') {
+                    return ['<div class="errorbox">Update check: ' . novastripe_checkout_admin_e($status['error']) . '</div>'];
+                }
+
+                return ['<div class="infobox">' . novastripe_checkout_admin_e($status['available']
+                    ? 'Version ' . $status['latest'] . ' is available.'
+                    : 'You are running the latest release (' . $status['current'] . ').') . '</div>'];
+
+            case 'apply_update':
+                $result = Updater::apply($config, (string) ($_POST['nsc_version'] ?? ''));
+                $notices = [];
+                if ($result['steps']) {
+                    $notices[] = '<div class="infobox"><ul style="margin:0 0 0 18px">'
+                        . implode('', array_map(static function ($step) {
+                            return '<li>' . novastripe_checkout_admin_e($step) . '</li>';
+                        }, $result['steps']))
+                        . '</ul></div>';
+                }
+                $notices[] = $result['ok']
+                    ? '<div class="successbox">' . novastripe_checkout_admin_e($result['message'])
+                        . ' Reload this page, then re-run the health check.</div>'
+                    : '<div class="errorbox">Update failed: ' . novastripe_checkout_admin_e($result['message']) . '</div>';
+
+                return $notices;
         }
     } catch (\Throwable $e) {
         return ['<div class="errorbox">Action failed: ' . novastripe_checkout_admin_e($e->getMessage()) . '</div>'];
@@ -210,7 +276,6 @@ function novastripe_checkout_admin_handlePost(Config $config)
 function novastripe_checkout_admin_renderHealth(Config $config, $moduleLink)
 {
     $storage = PaymentStore::schemaStatus();
-    $token = function_exists('generate_token') ? generate_token('plain') : '';
 
     if (!$storage['ready']) {
         echo '<div class="errorbox"><strong>Database not in sync.</strong> '
@@ -218,13 +283,10 @@ function novastripe_checkout_admin_renderHealth(Config $config, $moduleLink)
             . ' Nothing can be charged until this is fixed.</div>';
     }
 
-    echo '<form method="post" action="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=health') . '" style="margin-bottom:18px">';
-    echo '<input type="hidden" name="token" value="' . novastripe_checkout_admin_e($token) . '">';
-    echo '<button class="btn btn-primary" type="submit" name="nsc_action" value="repair_database">'
-        . ($storage['ready'] ? 'Verify / Repair Database' : 'Create / Repair Database') . '</button> ';
-    echo '<button class="btn btn-default" type="submit" name="nsc_action" value="reconcile">Reconcile Payments Now</button> ';
-    echo '<a class="btn btn-default" href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=health') . '">Re-run Health Check</a>';
-    echo '</form>';
+    echo novastripe_checkout_admin_form($moduleLink, 'health', [
+        ['repair_database', $storage['ready'] ? 'Verify / Repair Database' : 'Create / Repair Database', 'btn-primary', ''],
+        ['reconcile', 'Reconcile Payments Now', 'btn-default', ''],
+    ], '<a class="btn btn-default" href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=health') . '">Re-run Health Check</a>');
 
     $result = (new HealthCheck($config))->run(true);
     $summary = $result['summary'];
@@ -236,12 +298,6 @@ function novastripe_checkout_admin_renderHealth(Config $config, $moduleLink)
         . (int) $summary[HealthCheck::WARN] . ' warning(s), '
         . (int) $summary[HealthCheck::FAIL] . ' failure(s).</div>';
 
-    $labels = [
-        HealthCheck::OK => ['Pass', '#3c763d', '#dff0d8'],
-        HealthCheck::WARN => ['Warning', '#8a6d3b', '#fcf8e3'],
-        HealthCheck::FAIL => ['Fail', '#a94442', '#f2dede'],
-    ];
-
     $currentGroup = '';
     echo '<table class="table table-bordered" style="background:#fff">';
     foreach ($result['checks'] as $check) {
@@ -249,9 +305,8 @@ function novastripe_checkout_admin_renderHealth(Config $config, $moduleLink)
             $currentGroup = $check['group'];
             echo '<tr><th colspan="3" style="background:#f5f5f5">' . novastripe_checkout_admin_e($currentGroup) . '</th></tr>';
         }
-        [$label, $colour, $background] = $labels[$check['status']];
         echo '<tr>';
-        echo '<td style="width:150px;color:' . $colour . ';background:' . $background . ';font-weight:bold">' . $label . '</td>';
+        echo novastripe_checkout_admin_statusCell($check['status']);
         echo '<td style="width:230px">' . novastripe_checkout_admin_e($check['label']) . '</td>';
         echo '<td>' . novastripe_checkout_admin_e($check['detail']) . '</td>';
         echo '</tr>';
@@ -262,9 +317,9 @@ function novastripe_checkout_admin_renderHealth(Config $config, $moduleLink)
     echo '<p>Create a webhook endpoint in the Stripe Dashboard pointing at:</p>';
     echo '<pre>' . novastripe_checkout_admin_e($config->callbackUrl()) . '</pre>';
     echo '<p>Subscribe to these events:</p><pre>'
-        . novastripe_checkout_admin_e(implode("\n", \NovaStripeCheckout\WebhookController::REQUIRED_EVENTS))
+        . novastripe_checkout_admin_e(implode("\n", WebhookController::REQUIRED_EVENTS))
         . "\n\n# optional, for logging and reconciliation\n"
-        . novastripe_checkout_admin_e(implode("\n", \NovaStripeCheckout\WebhookController::OPTIONAL_EVENTS))
+        . novastripe_checkout_admin_e(implode("\n", WebhookController::OPTIONAL_EVENTS))
         . '</pre>';
 }
 
@@ -314,6 +369,249 @@ function novastripe_checkout_admin_renderPayments()
     }
 
     echo '</tbody></table>';
+}
+
+/**
+ * @param Config $config
+ * @param string $moduleLink
+ */
+function novastripe_checkout_admin_renderLogs(Config $config, $moduleLink)
+{
+    if (!PaymentStore::isReady()) {
+        echo '<div class="errorbox">The database is not in sync yet. Use Create / Repair Database on the Health Check tab.</div>';
+
+        return;
+    }
+
+    $level = isset($_GET['nsclevel']) && isset(ModuleLog::SEVERITY[$_GET['nsclevel']]) ? (string) $_GET['nsclevel'] : '';
+    $event = isset($_GET['nscevent']) ? substr((string) $_GET['nscevent'], 0, 64) : '';
+    $invoiceId = (int) ($_GET['nscinvoice'] ?? 0);
+
+    $total = ModuleLog::total();
+    $counts = ModuleLog::levelCounts();
+    $retention = $config->logRetention();
+
+    echo '<p>' . (int) $total . ' of a maximum ' . (int) $retention . ' entries stored, recording <strong>'
+        . novastripe_checkout_admin_e($config->logThreshold()) . '</strong> and above. '
+        . 'Entries beyond the limit are deleted automatically. Change the limit and detail level in the gateway settings.</p>';
+
+    $badges = [];
+    foreach ([ModuleLog::ERROR, ModuleLog::WARNING, ModuleLog::INFO, ModuleLog::DEBUG] as $name) {
+        $badges[] = novastripe_checkout_admin_e(ucfirst($name)) . ': ' . (int) ($counts[$name] ?? 0);
+    }
+    echo '<p>' . implode(' &middot; ', $badges) . '</p>';
+
+    echo '<form method="get" action="addonmodules.php" class="form-inline" style="margin-bottom:12px">';
+    echo '<input type="hidden" name="module" value="novastripe_checkout_admin">';
+    echo '<input type="hidden" name="nsctab" value="logs">';
+    echo '<select name="nsclevel" class="form-control"><option value="">All levels</option>';
+    foreach (array_keys(ModuleLog::SEVERITY) as $name) {
+        $selected = $level === $name ? ' selected' : '';
+        echo '<option value="' . novastripe_checkout_admin_e($name) . '"' . $selected . '>'
+            . novastripe_checkout_admin_e(ucfirst($name)) . ' and worse</option>';
+    }
+    echo '</select> ';
+    echo '<select name="nscevent" class="form-control"><option value="">All events</option>';
+    foreach (ModuleLog::events() as $name) {
+        $selected = $event === $name ? ' selected' : '';
+        echo '<option value="' . novastripe_checkout_admin_e($name) . '"' . $selected . '>' . novastripe_checkout_admin_e($name) . '</option>';
+    }
+    echo '</select> ';
+    echo '<input type="text" name="nscinvoice" class="form-control" style="width:140px" placeholder="Invoice ID" value="'
+        . ($invoiceId > 0 ? (int) $invoiceId : '') . '"> ';
+    echo '<button class="btn btn-default" type="submit">Filter</button> ';
+    echo '<a class="btn btn-link" href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=logs') . '">Reset</a>';
+    echo '</form>';
+
+    echo novastripe_checkout_admin_form($moduleLink, 'logs', [
+        ['prune_logs', 'Trim To Retention Limit', 'btn-default', ''],
+        ['clear_logs', 'Clear All Logs', 'btn-danger', 'This permanently deletes every NovaStripe log entry. Continue?'],
+    ]);
+
+    $rows = ModuleLog::recent(['level' => $level, 'event' => $event, 'invoice_id' => $invoiceId], 300);
+    if (!$rows) {
+        echo '<div class="infobox">No log entries match.</div>';
+
+        return;
+    }
+
+    echo '<table class="table table-bordered table-striped" style="background:#fff"><thead><tr>';
+    foreach (['Time (UTC)', 'Level', 'Event', 'Invoice', 'Message'] as $heading) {
+        echo '<th>' . $heading . '</th>';
+    }
+    echo '</tr></thead><tbody>';
+
+    foreach ($rows as $row) {
+        $colours = [
+            ModuleLog::ERROR => ['#a94442', '#f2dede'],
+            ModuleLog::WARNING => ['#8a6d3b', '#fcf8e3'],
+            ModuleLog::INFO => ['#31708f', '#d9edf7'],
+            ModuleLog::DEBUG => ['#777', '#f5f5f5'],
+        ];
+        [$colour, $background] = $colours[$row->level] ?? ['#333', '#fff'];
+
+        echo '<tr>';
+        echo '<td style="white-space:nowrap">' . novastripe_checkout_admin_e((string) $row->created_at) . '</td>';
+        echo '<td style="color:' . $colour . ';background:' . $background . ';font-weight:bold">'
+            . novastripe_checkout_admin_e(ucfirst((string) $row->level)) . '</td>';
+        echo '<td><code>' . novastripe_checkout_admin_e((string) $row->event) . '</code></td>';
+        echo '<td>' . ((int) $row->invoice_id > 0
+            ? '<a href="invoices.php?action=edit&id=' . (int) $row->invoice_id . '">#' . (int) $row->invoice_id . '</a>'
+            : '&mdash;') . '</td>';
+        echo '<td>' . novastripe_checkout_admin_e((string) $row->message);
+        if (!empty($row->context)) {
+            $context = json_decode((string) $row->context, true);
+            if (is_array($context) && $context) {
+                $parts = [];
+                foreach ($context as $key => $value) {
+                    if ($key === 'invoice_id' || $value === '' || $value === null) {
+                        continue;
+                    }
+                    $parts[] = novastripe_checkout_admin_e($key . ': ' . $value);
+                }
+                if ($parts) {
+                    echo '<div style="color:#777;font-size:11px;margin-top:3px">' . implode(' &middot; ', $parts) . '</div>';
+                }
+            }
+        }
+        echo '</td></tr>';
+    }
+
+    echo '</tbody></table>';
+}
+
+/**
+ * @param Config $config
+ * @param string $moduleLink
+ */
+function novastripe_checkout_admin_renderUpdates(Config $config, $moduleLink)
+{
+    $status = Updater::status($config, false);
+
+    if (!$config->updateCheckEnabled()) {
+        echo '<div class="infobox">Update checks are off. Turn on <strong>Check For Updates</strong> in the gateway settings to be told about new versions.</div>';
+    }
+
+    if ($status['available']) {
+        echo '<div class="infobox"><strong>Version ' . novastripe_checkout_admin_e($status['latest'])
+            . ' is available.</strong> You are running ' . novastripe_checkout_admin_e($status['current']) . '.</div>';
+    } elseif ($status['latest'] !== '') {
+        echo '<div class="successbox">You are running the latest release, ' . novastripe_checkout_admin_e($status['current']) . '.</div>';
+    }
+    if ($status['error'] !== '') {
+        echo '<div class="errorbox">' . novastripe_checkout_admin_e($status['error']) . '</div>';
+    }
+
+    $buttons = [['check_updates', 'Check Now', 'btn-default', '']];
+    if ($status['available'] && $config->allowOneClickUpdate()) {
+        $buttons[] = [
+            'apply_update',
+            'Install ' . $status['latest'],
+            'btn-primary',
+            'This replaces the NovaStripe module files with version ' . $status['latest']
+                . '. The current files are backed up first. Do not run it while customers are paying. Continue?',
+        ];
+    }
+    echo novastripe_checkout_admin_form($moduleLink, 'updates', $buttons, '', ['nsc_version' => $status['latest']]);
+
+    if ($status['available'] && !$config->allowOneClickUpdate()) {
+        echo '<div class="infobox">One-click updates are off, which is the default for a payment module. '
+            . 'Either upload the new files yourself, or turn on <strong>Allow One-Click Update</strong> in the gateway settings. '
+            . '<a href="' . novastripe_checkout_admin_e($status['url']) . '" target="_blank" rel="noopener">Download the release</a>.</div>';
+    }
+
+    echo '<p style="color:#777">'
+        . ($status['checked'] > 0
+            ? 'Last checked ' . novastripe_checkout_admin_e(gmdate('Y-m-d H:i', $status['checked'])) . ' UTC. '
+            : '')
+        . 'Checked every ' . (int) $config->updateCheckHours() . ' hour(s) against '
+        . '<a href="' . novastripe_checkout_admin_e(Updater::RELEASES_PAGE) . '" target="_blank" rel="noopener">GitHub Releases</a>.</p>';
+
+    echo '<h3>Changelog</h3>';
+    if (!$status['releases']) {
+        echo '<div class="infobox">No release notes are available right now.</div>';
+
+        return;
+    }
+
+    foreach ($status['releases'] as $release) {
+        $version = (string) $release['version'];
+        $isCurrent = version_compare($version, $status['current'], '==');
+        $isNewer = version_compare($version, $status['current'], '>');
+
+        $badge = '';
+        if ($isCurrent) {
+            $badge = ' <span class="label label-success">installed</span>';
+        } elseif ($isNewer) {
+            $badge = ' <span class="label label-info">new</span>';
+        }
+        if (!empty($release['prerelease'])) {
+            $badge .= ' <span class="label label-warning">pre-release</span>';
+        }
+
+        echo '<div style="background:#fff;border:1px solid #ddd;border-radius:4px;padding:12px 16px;margin-bottom:10px">';
+        echo '<h4 style="margin:0 0 6px"><a href="' . novastripe_checkout_admin_e((string) $release['url'])
+            . '" target="_blank" rel="noopener">' . novastripe_checkout_admin_e((string) $release['name']) . '</a>' . $badge . '</h4>';
+        if (!empty($release['published'])) {
+            echo '<p style="color:#777;margin:0 0 8px">Released ' . novastripe_checkout_admin_e(substr((string) $release['published'], 0, 10)) . '</p>';
+        }
+        $notes = trim((string) $release['notes']);
+        echo $notes !== ''
+            ? '<pre style="white-space:pre-wrap;background:#f7f7f7;border:0;margin:0">' . novastripe_checkout_admin_e($notes) . '</pre>'
+            : '<p style="color:#777;margin:0">No notes were published for this release.</p>';
+        echo '</div>';
+    }
+}
+
+/**
+ * Build an action form. Buttons post back to the module with the WHMCS admin
+ * token, and may carry a confirmation prompt.
+ *
+ * @param string $moduleLink
+ * @param string $tab
+ * @param array  $buttons Each: [action, label, cssClass, confirmText]
+ * @param string $extraHtml
+ * @param array  $hidden
+ * @return string
+ */
+function novastripe_checkout_admin_form($moduleLink, $tab, array $buttons, $extraHtml = '', array $hidden = [])
+{
+    $token = function_exists('generate_token') ? generate_token('plain') : '';
+
+    $html = '<form method="post" action="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=' . $tab) . '" style="margin-bottom:18px">';
+    $html .= '<input type="hidden" name="token" value="' . novastripe_checkout_admin_e($token) . '">';
+    foreach ($hidden as $name => $value) {
+        $html .= '<input type="hidden" name="' . novastripe_checkout_admin_e($name) . '" value="' . novastripe_checkout_admin_e($value) . '">';
+    }
+
+    foreach ($buttons as $button) {
+        [$action, $label, $class, $confirm] = $button;
+        $onclick = $confirm !== ''
+            ? ' onclick="return confirm(\'' . novastripe_checkout_admin_e(str_replace("'", '', $confirm)) . '\');"'
+            : '';
+        $html .= '<button class="btn ' . novastripe_checkout_admin_e($class) . '" type="submit" name="nsc_action" value="'
+            . novastripe_checkout_admin_e($action) . '"' . $onclick . '>' . novastripe_checkout_admin_e($label) . '</button> ';
+    }
+
+    $html .= $extraHtml . '</form>';
+
+    return $html;
+}
+
+/**
+ * @param string $status
+ * @return string
+ */
+function novastripe_checkout_admin_statusCell($status)
+{
+    $labels = [
+        HealthCheck::OK => ['Pass', '#3c763d', '#dff0d8'],
+        HealthCheck::WARN => ['Warning', '#8a6d3b', '#fcf8e3'],
+        HealthCheck::FAIL => ['Fail', '#a94442', '#f2dede'],
+    ];
+    [$label, $colour, $background] = $labels[$status] ?? ['Unknown', '#333', '#fff'];
+
+    return '<td style="width:150px;color:' . $colour . ';background:' . $background . ';font-weight:bold">' . $label . '</td>';
 }
 
 /**

@@ -33,12 +33,38 @@ class PaymentStore
     const STATE_FAILED = 'failed';
     const STATE_EXPIRED = 'expired';
 
+    /** @var array|null Schema probe result for this request */
+    private static $schemaMemo;
+
     /**
      * Schema state, including partially migrated installations.
+     *
+     * The result is memoised per request: this is consulted on every invoice
+     * render, every log write and every health check, and each call would
+     * otherwise issue a query per table and column.
      *
      * @return array{ready:bool,missing:string[],message:string}
      */
     public static function schemaStatus()
+    {
+        if (self::$schemaMemo !== null) {
+            return self::$schemaMemo;
+        }
+
+        return self::$schemaMemo = self::probeSchema();
+    }
+
+    /** Forget the memoised schema probe, after a create or repair. */
+    public static function flushSchemaCache()
+    {
+        self::$schemaMemo = null;
+        Meta::flush();
+    }
+
+    /**
+     * @return array{ready:bool,missing:string[],message:string}
+     */
+    private static function probeSchema()
     {
         try {
             $schema = Capsule::schema();
@@ -53,8 +79,10 @@ class PaymentStore
                     }
                 }
             }
-            if (!$schema->hasTable(self::RATES_TABLE)) {
-                $missing[] = self::RATES_TABLE;
+            foreach ([self::RATES_TABLE, ModuleLog::TABLE, Meta::TABLE] as $table) {
+                if (!$schema->hasTable($table)) {
+                    $missing[] = $table;
+                }
             }
 
             if ($missing) {
@@ -69,7 +97,7 @@ class PaymentStore
         } catch (\Throwable $e) {
             return [
                 'ready' => false,
-                'missing' => [self::PAYMENTS_TABLE, self::RATES_TABLE],
+                'missing' => [self::PAYMENTS_TABLE, self::RATES_TABLE, ModuleLog::TABLE, Meta::TABLE],
                 'message' => 'Unable to inspect the database: ' . $e->getMessage(),
             ];
         }
@@ -147,6 +175,35 @@ class PaymentStore
             });
             $applied[] = 'Created table ' . self::RATES_TABLE;
         }
+
+        if (!$schema->hasTable(ModuleLog::TABLE)) {
+            $schema->create(ModuleLog::TABLE, static function ($table) {
+                /** @var \Illuminate\Database\Schema\Blueprint $table */
+                $table->increments('id');
+                $table->dateTime('created_at')->index();
+                $table->string('level', 8)->index();
+                $table->string('event', 64)->index();
+                $table->text('message');
+                $table->integer('invoice_id')->unsigned()->default(0)->index();
+                $table->integer('payment_id')->unsigned()->default(0);
+                $table->text('context')->nullable();
+                $table->string('mode', 8)->default('live');
+            });
+            $applied[] = 'Created table ' . ModuleLog::TABLE;
+        }
+
+        if (!$schema->hasTable(Meta::TABLE)) {
+            $schema->create(Meta::TABLE, static function ($table) {
+                /** @var \Illuminate\Database\Schema\Blueprint $table */
+                $table->increments('id');
+                $table->string('name', 64)->unique();
+                $table->longText('value');
+                $table->dateTime('updated_at');
+            });
+            $applied[] = 'Created table ' . Meta::TABLE;
+        }
+
+        self::flushSchemaCache();
 
         return $applied;
     }

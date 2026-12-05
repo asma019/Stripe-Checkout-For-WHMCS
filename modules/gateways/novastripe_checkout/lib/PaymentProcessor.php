@@ -65,10 +65,22 @@ class PaymentProcessor
         if ($sessionId === '' || $token === '') {
             // Another integration on the same Stripe account, or a session
             // created before this module owned the gateway.
+            Logger::event($this->config, ModuleLog::DEBUG, 'webhook.ignored', 'Ignored a Checkout Session that this module did not create.', [
+                'session_id' => $sessionId,
+                'via' => $via,
+            ]);
+
             return $this->result(self::IGNORED, 'Session was not created by this module.', 0);
         }
 
         if (StripeData::isLiveMode($session) === $this->config->isSandbox()) {
+            Logger::event($this->config, ModuleLog::WARNING, 'payment.mode_mismatch', 'Discarded a payment from the other Stripe mode.', [
+                'session_id' => $sessionId,
+                'session_mode' => StripeData::isLiveMode($session) ? 'live' : 'sandbox',
+                'gateway_mode' => $this->config->mode(),
+                'via' => $via,
+            ]);
+
             return $this->result(
                 self::IGNORED,
                 sprintf('Session belongs to %s mode; gateway is in %s mode.', StripeData::isLiveMode($session) ? 'live' : 'sandbox', $this->config->mode()),
@@ -79,6 +91,11 @@ class PaymentProcessor
         $store = new PaymentStore();
         $payment = $store->findForSession($token, $sessionId);
         if (!$payment) {
+            Logger::event($this->config, ModuleLog::ERROR, 'payment.unknown_session', 'Refused a payment with no matching record.', [
+                'session_id' => $sessionId,
+                'via' => $via,
+            ]);
+
             return $this->result(self::REJECTED, 'No stored payment record matches this session.', 0);
         }
 
@@ -91,6 +108,11 @@ class PaymentProcessor
         if ($paymentStatus !== 'paid') {
             if ($sessionStatus === 'expired') {
                 $store->markState($payment->id, PaymentStore::STATE_EXPIRED, 'Checkout Session expired before payment.');
+                Logger::event($this->config, ModuleLog::INFO, 'payment.expired', 'Checkout expired before the customer paid.', [
+                    'invoice_id' => $invoiceId,
+                    'payment_id' => $payment->id,
+                    'session_id' => $sessionId,
+                ]);
 
                 return $this->result(self::EXPIRED, 'Checkout Session expired before payment.', $invoiceId);
             }
@@ -114,6 +136,14 @@ class PaymentProcessor
                     (string) $payment->stripe_currency
                 )
             );
+
+            Logger::event($this->config, ModuleLog::ERROR, 'payment.amount_mismatch', 'Refused a payment whose amount does not match the record.', [
+                'invoice_id' => $invoiceId,
+                'payment_id' => $payment->id,
+                'charged' => $chargedAmount . ' ' . $chargedCurrency,
+                'expected' => $payment->stripe_amount . ' ' . $payment->stripe_currency,
+                'via' => $via,
+            ]);
 
             return $this->result(self::REJECTED, 'Charged amount does not match the stored payment record.', $invoiceId);
         }
@@ -139,6 +169,13 @@ class PaymentProcessor
             $store->markPaid($payment->id, $transactionId, $eventId, $via);
         } catch (\Throwable $e) {
             $store->release($payment->id, $e->getMessage());
+            Logger::event($this->config, ModuleLog::ERROR, 'payment.credit_failed', 'Could not apply a payment; it will be retried.', [
+                'invoice_id' => $invoiceId,
+                'payment_id' => $payment->id,
+                'transaction_id' => $transactionId,
+                'error' => $e->getMessage(),
+                'via' => $via,
+            ]);
             Logger::transaction(
                 $this->config,
                 ['invoice_id' => $invoiceId, 'transaction_id' => $transactionId, 'error' => $e->getMessage()],
@@ -147,6 +184,22 @@ class PaymentProcessor
 
             return $this->result(self::RETRY, 'Could not apply the payment: ' . $e->getMessage(), $invoiceId);
         }
+
+        Logger::event($this->config, ModuleLog::INFO, 'payment.credited', sprintf(
+            'Invoice %d marked paid: %s %s charged as %s %s.',
+            $invoiceId,
+            $payment->invoice_amount,
+            $payment->invoice_currency,
+            $payment->stripe_amount,
+            $payment->stripe_currency
+        ), [
+            'invoice_id' => $invoiceId,
+            'payment_id' => $payment->id,
+            'transaction_id' => $transactionId,
+            'via' => $via,
+            'rate' => $payment->exchange_rate,
+            'rate_source' => $payment->rate_source,
+        ]);
 
         return $this->result(self::CREDITED, 'Payment applied to invoice ' . $invoiceId . '.', $invoiceId);
     }
