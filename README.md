@@ -205,6 +205,8 @@ The health check verifies that an endpoint for your site exists, is enabled, and
 
 ## Settings reference
 
+All of these live in **System Settings → Payment Gateways → Manage Existing Gateways → NovaStripe Checkout**. The addon's Health Check tab has a **Gateway Settings** button that takes you straight there.
+
 ### Mode and credentials
 
 | Setting | Description |
@@ -364,7 +366,11 @@ The **Updates** tab shows the installed version, the latest release, and a chang
 
 **By hand, which is the default.** Download the release and upload its `modules/` directory over your existing one, then open the addon page and run **Verify / Repair Database** followed by the health check.
 
-**One click.** Turn on **Allow One-Click Update** in the gateway settings, then use the install button on the Updates tab.
+**One click.** Turn it on first, because it is off by default:
+
+1. Open **System Settings → Payment Gateways → Manage Existing Gateways → NovaStripe Checkout**
+2. Tick **Allow One-Click Update** and press **Save Changes**
+3. Go back to **Addons → NovaStripe Checkout → Updates**, where the install button will now appear
 
 It is off by default on purpose: it overwrites live payment code. When you use it, the module:
 

@@ -41,7 +41,7 @@ function novastripe_checkout_admin_config()
         // the admin module lists.
         'name' => 'NovaStripe Checkout Admin',
         'description' => 'Health check, database setup, activity log, payment audit and updates for the NovaStripe Checkout gateway. Keep this active: it also runs the cron job that reconciles payments a webhook missed.',
-        'version' => '3.0.3',
+        'version' => '3.0.4',
         'author' => '<a href="https://mehedims.com" target="_blank" rel="noopener">mehedims.com</a>',
         'language' => 'english',
         'fields' => [],
@@ -296,7 +296,8 @@ function novastripe_checkout_admin_renderHealth(Config $config, $moduleLink)
     echo novastripe_checkout_admin_form($moduleLink, 'health', [
         ['repair_database', $storage['ready'] ? 'Verify / Repair Database' : 'Create / Repair Database', 'btn-primary', ''],
         ['reconcile', 'Reconcile Payments Now', 'btn-default', ''],
-    ], '<a class="btn btn-default" href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=health') . '">Re-run Health Check</a>');
+    ], '<a class="btn btn-default" href="' . novastripe_checkout_admin_e($moduleLink . '&nsctab=health') . '">Re-run Health Check</a> '
+        . '<a class="btn btn-default" href="configgateways.php">Gateway Settings</a>');
 
     $result = (new HealthCheck($config))->run(true);
     $summary = $result['summary'];
@@ -403,7 +404,8 @@ function novastripe_checkout_admin_renderLogs(Config $config, $moduleLink)
 
     echo '<p>' . (int) $total . ' of a maximum ' . (int) $retention . ' entries stored, recording <strong>'
         . novastripe_checkout_admin_e($config->logThreshold()) . '</strong> and above. '
-        . 'Entries beyond the limit are deleted automatically. Change the limit and detail level in the gateway settings.</p>';
+        . 'Entries beyond the limit are deleted automatically. Change the limit and detail level in the '
+        . novastripe_checkout_admin_settingsLink() . '.</p>';
 
     $badges = [];
     foreach ([ModuleLog::ERROR, ModuleLog::WARNING, ModuleLog::INFO, ModuleLog::DEBUG] as $name) {
@@ -499,7 +501,8 @@ function novastripe_checkout_admin_renderUpdates(Config $config, $moduleLink)
     $status = Updater::status($config, false);
 
     if (!$config->updateCheckEnabled()) {
-        echo '<div class="infobox">Update checks are off. Turn on <strong>Check For Updates</strong> in the gateway settings to be told about new versions.</div>';
+        echo '<div class="infobox">Update checks are off. Turn on <strong>Check For Updates</strong> in the '
+            . novastripe_checkout_admin_settingsLink() . ' to be told about new versions.</div>';
     }
 
     if ($status['available']) {
@@ -525,9 +528,22 @@ function novastripe_checkout_admin_renderUpdates(Config $config, $moduleLink)
     echo novastripe_checkout_admin_form($moduleLink, 'updates', $buttons, '', ['nsc_version' => $status['latest']]);
 
     if ($status['available'] && !$config->allowOneClickUpdate()) {
-        echo '<div class="infobox">One-click updates are off, which is the default for a payment module. '
-            . 'Either upload the new files yourself, or turn on <strong>Allow One-Click Update</strong> in the gateway settings. '
-            . '<a href="' . novastripe_checkout_admin_e($status['url']) . '" target="_blank" rel="noopener">Download the release</a>.</div>';
+        echo '<div class="infobox">'
+            . '<p style="margin:0 0 8px"><strong>One-click updates are off</strong>, which is the default for a payment module, '
+            . 'because installing an update overwrites live payment files.</p>'
+            . '<p style="margin:0 0 4px"><strong>To turn it on:</strong></p>'
+            . '<ol style="margin:0 0 8px 20px">'
+            . '<li>Open ' . novastripe_checkout_admin_settingsLink('System Settings, Payment Gateways') . '</li>'
+            . '<li>Select the <strong>Manage Existing Gateways</strong> tab, then <strong>NovaStripe Checkout</strong></li>'
+            . '<li>Tick <strong>Allow One-Click Update</strong> and press <strong>Save Changes</strong></li>'
+            . '<li>Come back here and the install button will appear</li>'
+            . '</ol>'
+            . '<p style="margin:0">Prefer to do it by hand? '
+            . '<a href="' . novastripe_checkout_admin_e($status['url']) . '" target="_blank" rel="noopener">Download '
+            . novastripe_checkout_admin_e($status['latest']) . '</a>, upload its <code>modules/</code> directory over your existing one, '
+            . 'then run <strong>Verify / Repair Database</strong> and the health check. '
+            . 'Either way, back up first and avoid doing it while customers are paying.</p>'
+            . '</div>';
     }
 
     echo '<p style="color:#777">'
@@ -636,6 +652,21 @@ function novastripe_checkout_admin_renderReport(Config $config)
         . '<p>Found a security problem? Do not open a public issue. '
         . '<a href="https://github.com/asma019/Stripe-Checkout-For-WHMCS/security/advisories/new" target="_blank" rel="noopener">'
         . 'Report it privately</a> or email <a href="mailto:hello@mehedims.com">hello@mehedims.com</a>.</p>';
+}
+
+/**
+ * Link to the gateway's own settings page.
+ *
+ * Relative on purpose: the WHMCS admin directory is usually renamed, and this
+ * page is already served from it, so a relative path lands in the right place
+ * without the module needing to know the name.
+ *
+ * @param string $label
+ * @return string
+ */
+function novastripe_checkout_admin_settingsLink($label = 'NovaStripe Checkout gateway settings')
+{
+    return '<a href="configgateways.php">' . novastripe_checkout_admin_e($label) . '</a>';
 }
 
 /**

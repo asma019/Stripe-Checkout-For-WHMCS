@@ -4,6 +4,15 @@ All notable changes to NovaStripe Checkout for WHMCS.
 
 Maintained by [mehedims.com](https://mehedims.com) &middot; [hello@mehedims.com](mailto:hello@mehedims.com)
 
+## 3.0.4
+
+### Changed
+
+- Messages that tell you to change a setting now link straight to the gateway settings page and name the path to it. Previously they said "in the gateway settings" without saying where that was.
+- The notice shown when an update is available but one-click updates are off is now a numbered walkthrough: open the payment gateway settings, pick the Manage Existing Gateways tab, choose NovaStripe Checkout, tick **Allow One-Click Update**, save. It also spells out the manual alternative, with the download link.
+- The health check row for one-click updates names the exact menu path to enable it.
+- Added a **Gateway Settings** button to the Health Check tab, so the settings are always one click away from the addon.
+
 ## 3.0.3
 
 ### Added

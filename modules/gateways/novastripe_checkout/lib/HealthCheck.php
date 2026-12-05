@@ -420,7 +420,8 @@ class HealthCheck
             self::OK,
             $this->config->allowOneClickUpdate()
                 ? 'Enabled. An administrator can install updates from the Updates tab.'
-                : 'Disabled, which is the default. Updates are installed by uploading files yourself.'
+                : 'Disabled, which is the default. To turn it on, tick "Allow One-Click Update" under System Settings, '
+                    . 'Payment Gateways, Manage Existing Gateways, NovaStripe Checkout. Otherwise update by uploading files.'
         );
     }
 
