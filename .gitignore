@@ -1,0 +1,7 @@
+.DS_Store
+Thumbs.db
+*.log
+
+# Optional local Stripe SDK install
+modules/gateways/novastripe_checkout/vendor/
+composer.lock
