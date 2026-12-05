@@ -1,0 +1,13 @@
+# Review is requested automatically, and branch protection requires it for
+# anything touching the payment path.
+*                                           @asma019
+
+# Called out so a change here is never skimmed: these decide what a customer
+# is charged and when an invoice is marked paid.
+/modules/gateways/novastripe_checkout/lib/PaymentProcessor.php   @asma019
+/modules/gateways/novastripe_checkout/lib/PaymentStore.php       @asma019
+/modules/gateways/novastripe_checkout/lib/WebhookController.php  @asma019
+/modules/gateways/novastripe_checkout/lib/Invoice.php            @asma019
+/modules/gateways/novastripe_checkout/lib/StripeGateway.php      @asma019
+/modules/gateways/novastripe_checkout/lib/Updater.php            @asma019
+/.github/workflows/                                              @asma019

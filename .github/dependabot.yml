@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # The module itself has no runtime dependencies to update: the Stripe SDK
+  # comes from WHMCS. This keeps the CI actions current, which is where a
+  # supply chain problem would otherwise go unnoticed.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    labels:
+      - documentation
+    reviewers:
+      - asma019
